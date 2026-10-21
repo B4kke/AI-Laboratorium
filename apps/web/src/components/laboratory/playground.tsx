@@ -6,14 +6,10 @@ import {
   type AgentConfiguration,
   type AgentSnapshot,
   type ArenaSpec,
+  type BenchmarkRun,
   type DuelResult,
   type EventEnvelope,
 } from "@ai-lab/domain";
-import {
-  evaluateBenchmark,
-  type BenchmarkMatch,
-  type DuelBenchmarkEvaluation,
-} from "@ai-lab/evaluation";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { EventSourceParserStream } from "eventsource-parser/stream";
@@ -55,6 +51,8 @@ import {
   type AgentLibraryResponse,
   type ArenaDraftResponse,
   type ArenaTemplateListResponse,
+  type BenchmarkEnqueueResponse,
+  type BenchmarkStatusResponse,
   type CreateAgentResponse,
   type CreateArenaTemplateResponse,
   type DuelHistoryEntry,
@@ -136,6 +134,13 @@ const ArenaDesignerFormSchema = z.object({
     .trim()
     .min(12, "Beskriv arenaen med minst 12 tegn")
     .max(2_000, "Beskrivelsen kan være maks 2 000 tegn"),
+});
+
+const BenchmarkProgressSchema = z.object({
+  completedDuels: z.number().int().nonnegative(),
+  message: z.string().max(300),
+  phase: z.enum(["completed", "running"]),
+  totalDuels: z.number().int().positive(),
 });
 
 type ArenaDesignerForm = z.infer<typeof ArenaDesignerFormSchema>;
@@ -233,12 +238,7 @@ export function Playground({ initialArenas }: PlaygroundProps) {
   const [savingTemplate, setSavingTemplate] = useState(false);
   const [templateSaveMessage, setTemplateSaveMessage] = useState<string | null>(null);
   const [duelHistory, setDuelHistory] = useState<readonly DuelHistoryEntry[]>([]);
-  const [benchmark, setBenchmark] = useState<DuelBenchmarkEvaluation | null>(null);
-  const [benchmarkMatches, setBenchmarkMatches] = useState<readonly BenchmarkMatch[]>([]);
-  const [benchmarkProgress, setBenchmarkProgress] = useState<{
-    completed: number;
-    total: number;
-  } | null>(null);
+  const [benchmarkJobId, setBenchmarkJobId] = useState<string | null>(null);
   const [benchmarking, setBenchmarking] = useState(false);
   const [showComparison, setShowComparison] = useState(false);
   const [evolutionPreset, setEvolutionPreset] = useState<{
@@ -284,10 +284,40 @@ export function Playground({ initialArenas }: PlaygroundProps) {
     },
     queryKey: ["arena-templates", connectionRevision],
   });
+  const benchmarkStatusQuery = useQuery({
+    enabled: benchmarkJobId !== null,
+    queryFn: async ({ signal }) => {
+      if (benchmarkJobId === null) throw new Error("Mangler benchmark-jobb");
+      const response = await fetch(`/api/benchmarks/${benchmarkJobId}`, {
+        headers: authorizationHeaders(connectedAccessToken),
+        signal,
+      });
+      return readApiResponse<BenchmarkStatusResponse>(response);
+    },
+    queryKey: ["benchmark-job", benchmarkJobId, connectionRevision],
+    refetchInterval: (query) => {
+      const status = query.state.data?.job.status;
+      return status === "queued" || status === "running" || status === undefined ? 1_500 : false;
+    },
+  });
   const providers = providerCatalogQuery.data?.providers ?? initialProviders;
   const savedAgents = savedAgentOverride ?? agentLibraryQuery.data?.agents ?? [];
   const agentPersistence = agentLibraryQuery.data?.persistence ?? "not-configured";
   const canPersistTemplates = agentPersistence === "postgres";
+  const benchmarkStatus = benchmarkStatusQuery.data;
+  const benchmarkRun: BenchmarkRun | null = benchmarkStatus?.run ?? null;
+  const benchmarkReportToken = benchmarkStatus?.reportToken ?? null;
+  const benchmarkProgress = BenchmarkProgressSchema.safeParse(benchmarkStatus?.job.progress);
+  const benchmarkJob = benchmarkStatus?.job ?? null;
+  const benchmarkRunning =
+    benchmarkJobId !== null &&
+    (benchmarkJob === null ||
+      benchmarkJob.status === "queued" ||
+      benchmarkJob.status === "running");
+  const benchmarkError =
+    benchmarkJob?.status === "failed"
+      ? (benchmarkJob.error ?? "Benchmark-jobben feilet")
+      : null;
 
   const availableArenas = useMemo(() => {
     const templates = arenaTemplateQuery.data?.templates ?? [];
@@ -505,8 +535,6 @@ export function Playground({ initialArenas }: PlaygroundProps) {
     setReportToken(null);
     setSelectedEvent(null);
     setLiveResult(null);
-    setBenchmark(null);
-    setBenchmarkMatches([]);
     setTemplateSaveMessage(null);
     try {
       await performDuel({ arena, seed, swapSides: false });
@@ -720,8 +748,6 @@ export function Playground({ initialArenas }: PlaygroundProps) {
     setReportToken(null);
     setSelectedEvent(null);
     setLiveResult(null);
-    setBenchmark(null);
-    setBenchmarkMatches([]);
     setTemplateSaveMessage(null);
     try {
       await performDuel({ arena, seed: nextSeed, swapSides: false });
@@ -736,8 +762,6 @@ export function Playground({ initialArenas }: PlaygroundProps) {
   function swapSides() {
     setAgentA(agentB);
     setAgentB(agentA);
-    setBenchmark(null);
-    setBenchmarkMatches([]);
     setTemplateSaveMessage(null);
     invalidateReplay();
   }
@@ -746,34 +770,58 @@ export function Playground({ initialArenas }: PlaygroundProps) {
     if (arena === undefined || loading || benchmarking) return;
     const total = Math.max(2, Math.min(8, Math.trunc(trials)));
     setBenchmarking(true);
-    setLoading(true);
+    setLoading(false);
     setError(null);
-    setBenchmark(null);
-    setBenchmarkMatches([]);
-    setBenchmarkProgress({ completed: 0, total });
+    setBenchmarkJobId(null);
     setTemplateSaveMessage(null);
-    const matches: BenchmarkMatch[] = [];
     try {
-      for (let index = 0; index < total; index += 1) {
-        const completed = await performDuel({
-          arena,
-          seed: `${seed.trim()}-serie-${index + 1}`,
-          swapSides: index % 2 === 1,
-        });
-        matches.push({ agentASide: completed.agentASide, result: completed.result });
-        setBenchmarkProgress({ completed: index + 1, total });
-      }
+      const response = await fetch("/api/benchmarks", {
+        body: JSON.stringify({
+          agentA,
+          agentB,
+          arenaSpec: arena,
+          seed: seed.trim(),
+          trials: total,
+        }),
+        headers: {
+          ...authorizationHeaders(connectedAccessToken),
+          "Content-Type": "application/json",
+        },
+        method: "POST",
+      });
+      const queued = await readApiResponse<BenchmarkEnqueueResponse>(response);
+      setBenchmarkJobId(queued.job.id);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Serien kunne ikke fullføres");
+      setError(caught instanceof Error ? caught.message : "Serien kunne ikke kølegges");
     } finally {
-      if (matches.length > 0) {
-        setBenchmark(evaluateBenchmark(matches));
-        setBenchmarkMatches(matches);
-      }
-      setBenchmarkProgress(null);
       setBenchmarking(false);
-      setLoading(false);
-      setLiveResult(null);
+    }
+  }
+
+  async function exportBenchmarkReport(format: "html" | "json" | "pdf") {
+    if (benchmarkRun === null || benchmarkReportToken === null) return;
+    setExporting(format);
+    setError(null);
+    try {
+      const response = await fetch(`/api/reports/benchmark?format=${format}`, {
+        body: JSON.stringify({ reportToken: benchmarkReportToken, run: benchmarkRun }),
+        headers: { "Content-Type": "application/json" },
+        method: "POST",
+      });
+      if (!response.ok) {
+        await readApiResponse<never>(response);
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `benchmark-${benchmarkRun.id}.${format}`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Rapporten kunne ikke eksporteres");
+    } finally {
+      setExporting(null);
     }
   }
 
@@ -1048,17 +1096,26 @@ export function Playground({ initialArenas }: PlaygroundProps) {
               />
               {result !== null ? (
                 <DuelActions
-                  agentAName={agentA.name}
-                  agentBName={agentB.name}
-                  benchmark={benchmark}
-                  benchmarkMatches={benchmarkMatches}
-                  benchmarkProgress={benchmarkProgress}
-                  benchmarking={benchmarking}
+                  benchmarkError={benchmarkError}
+                  benchmarkJobStatus={benchmarkJob?.status ?? null}
+                  benchmarkProgress={
+                    benchmarkProgress.success
+                      ? {
+                          completedDuels: benchmarkProgress.data.completedDuels,
+                          totalDuels: benchmarkProgress.data.totalDuels,
+                        }
+                      : null
+                  }
+                  benchmarkRun={benchmarkRun}
+                  benchmarkRunning={benchmarkRunning}
                   busy={loading || benchmarking}
                   canPersistTemplates={canPersistTemplates}
+                  canRunSeries={agentPersistence === "postgres"}
+                  exporting={exporting}
                   history={duelHistory}
                   onBenchmark={(trials) => void runBenchmark(trials)}
                   onEvolve={evolveThisSetup}
+                  onExportBenchmark={(format) => void exportBenchmarkReport(format)}
                   onNewSeed={() => void runWithNewSeed()}
                   onSaveTemplate={() => void saveCurrentArenaTemplate()}
                   onSwapSides={swapSides}

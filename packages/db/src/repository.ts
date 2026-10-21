@@ -1,6 +1,8 @@
 import {
   AgentSnapshotSchema,
   ArenaTemplateSchema,
+  BenchmarkRunSchema,
+  BenchmarkSummarySchema,
   DuelResultSchema,
   EventEnvelopeSchema,
   LineageEdgeSchema,
@@ -8,6 +10,8 @@ import {
   createDeterministicId,
   type AgentSnapshot,
   type ArenaTemplate,
+  type BenchmarkRun,
+  type BenchmarkSummary,
   type DuelResult,
   type EntityId,
   type EventEnvelope,
@@ -34,11 +38,18 @@ export type AgentListItem = {
 
 export type EvolutionJobStatus = "completed" | "failed" | "queued" | "running";
 
+/**
+ * Køen bærer både evolusjonsløp og benchmark-serier. Begge er lange nok til å
+ * kjøre i workeren, og begge deler lease-, heartbeat- og resume-mekanismen.
+ */
+export type JobKind = "benchmark" | "evolution";
+
 export type EvolutionJob<TInput = unknown, TResult = unknown> = {
   createdAt: string;
   error: string | null;
   id: EntityId;
   input: TInput;
+  kind: JobKind;
   progress: unknown;
   result: TResult | null;
   status: EvolutionJobStatus;
@@ -89,6 +100,7 @@ const JobRowSchema = z.object({
   error: z.string().nullable(),
   id: z.string(),
   input: z.unknown(),
+  kind: z.enum(["benchmark", "evolution"]).default("evolution"),
   progress: z.unknown().nullable(),
   result: z.unknown().nullable(),
   status: z.enum(["queued", "running", "completed", "failed"]),
@@ -119,11 +131,27 @@ function toJob<TInput, TResult>(rowInput: unknown): EvolutionJob<TInput, TResult
     error: row.error,
     id: row.id as EntityId,
     input: row.input as TInput,
+    kind: row.kind,
     progress: row.progress,
     result: row.result as TResult | null,
     status: row.status,
     updatedAt: row.updated_at.toISOString(),
   };
+}
+
+function toBenchmarkSummary(run: BenchmarkRun): BenchmarkSummary {
+  return BenchmarkSummarySchema.parse({
+    agentAName: run.agentAName,
+    agentBName: run.agentBName,
+    arenaId: run.arena.id,
+    arenaTitle: run.arena.title,
+    arenaVersion: run.arena.version,
+    completedAt: run.completedAt,
+    evaluation: run.evaluation,
+    id: run.id,
+    seed: run.seed,
+    trials: run.trials,
+  });
 }
 
 async function transaction<T>(pool: Pool, run: (client: PoolClient) => Promise<T>): Promise<T> {
@@ -334,6 +362,7 @@ export class LaboratoryRepository {
   async saveDuel(
     resultInput: DuelResult,
     context: {
+      benchmarkRunId?: EntityId;
       evolutionJobId?: EntityId;
       evolutionStepId?: string;
       generationNumber?: number;
@@ -344,13 +373,14 @@ export class LaboratoryRepository {
       await client.query(
         `INSERT INTO duel_runs(
            match_id, arena_id, arena_version, seed, result, completed_at,
-           evolution_job_id, generation_number, evolution_step_id
+           evolution_job_id, generation_number, evolution_step_id, benchmark_run_id
          )
-         VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9)
+         VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9,$10)
          ON CONFLICT (match_id) DO UPDATE SET
            evolution_job_id=COALESCE(duel_runs.evolution_job_id, EXCLUDED.evolution_job_id),
            generation_number=COALESCE(duel_runs.generation_number, EXCLUDED.generation_number),
-           evolution_step_id=COALESCE(duel_runs.evolution_step_id, EXCLUDED.evolution_step_id)`,
+           evolution_step_id=COALESCE(duel_runs.evolution_step_id, EXCLUDED.evolution_step_id),
+           benchmark_run_id=COALESCE(duel_runs.benchmark_run_id, EXCLUDED.benchmark_run_id)`,
         [
           result.matchId,
           result.arena.id,
@@ -361,6 +391,7 @@ export class LaboratoryRepository {
           context.evolutionJobId ?? null,
           context.generationNumber ?? null,
           context.evolutionStepId ?? null,
+          context.benchmarkRunId ?? null,
         ],
       );
       for (const event of result.events) {
@@ -461,6 +492,58 @@ export class LaboratoryRepository {
     );
   }
 
+  async saveBenchmarkRun(runInput: BenchmarkRun): Promise<BenchmarkRun> {
+    const run = BenchmarkRunSchema.parse(runInput);
+    await this.#pool.query(
+      `INSERT INTO benchmark_runs(
+         id, arena_id, arena_version, agent_a_name, agent_b_name, seed, trials,
+         evaluator_version, run, created_at, completed_at
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11)
+       ON CONFLICT (id) DO UPDATE SET
+         arena_id=EXCLUDED.arena_id,
+         arena_version=EXCLUDED.arena_version,
+         agent_a_name=EXCLUDED.agent_a_name,
+         agent_b_name=EXCLUDED.agent_b_name,
+         seed=EXCLUDED.seed,
+         trials=EXCLUDED.trials,
+         evaluator_version=EXCLUDED.evaluator_version,
+         run=EXCLUDED.run,
+         completed_at=EXCLUDED.completed_at`,
+      [
+        run.id,
+        run.arena.id,
+        run.arena.version,
+        run.agentAName,
+        run.agentBName,
+        run.seed,
+        run.trials,
+        run.evaluatorVersion,
+        JSON.stringify(run),
+        run.createdAt,
+        run.completedAt,
+      ],
+    );
+    return run;
+  }
+
+  async getBenchmarkRun(id: EntityId): Promise<BenchmarkRun | null> {
+    const result = await this.#pool.query<{ run: unknown }>(
+      `SELECT run FROM benchmark_runs WHERE id=$1`,
+      [id],
+    );
+    const row = result.rows[0];
+    return row === undefined ? null : BenchmarkRunSchema.parse(row.run);
+  }
+
+  async listBenchmarkRuns(limit = 20): Promise<readonly BenchmarkSummary[]> {
+    const safeLimit = Math.max(1, Math.min(100, Math.trunc(limit)));
+    const result = await this.#pool.query<{ run: unknown }>(
+      `SELECT run FROM benchmark_runs ORDER BY completed_at DESC, id LIMIT $1`,
+      [safeLimit],
+    );
+    return result.rows.map((row) => toBenchmarkSummary(BenchmarkRunSchema.parse(row.run)));
+  }
+
   async saveEvolutionStep<TPayload>(
     jobId: EntityId,
     stepId: string,
@@ -494,7 +577,22 @@ export class LaboratoryRepository {
   ): Promise<readonly EvolutionJob<TInput, TResult>[]> {
     const safeLimit = Math.max(1, Math.min(100, Math.trunc(limit)));
     const result = await this.#pool.query(
-      `SELECT * FROM evolution_jobs ORDER BY created_at DESC LIMIT $1`,
+      `SELECT * FROM evolution_jobs
+       WHERE kind='evolution'
+       ORDER BY created_at DESC LIMIT $1`,
+      [safeLimit],
+    );
+    return result.rows.map((row) => toJob<TInput, TResult>(row));
+  }
+
+  async listBenchmarkJobs<TInput = unknown, TResult = unknown>(
+    limit = 20,
+  ): Promise<readonly EvolutionJob<TInput, TResult>[]> {
+    const safeLimit = Math.max(1, Math.min(100, Math.trunc(limit)));
+    const result = await this.#pool.query(
+      `SELECT * FROM evolution_jobs
+       WHERE kind='benchmark'
+       ORDER BY created_at DESC LIMIT $1`,
       [safeLimit],
     );
     return result.rows.map((row) => toJob<TInput, TResult>(row));
@@ -573,8 +671,22 @@ export class LaboratoryRepository {
       `evolution-${clock.getTime()}-${crypto.randomUUID()}`,
     );
     const result = await this.#pool.query(
-      `INSERT INTO evolution_jobs(id, input, status, created_at, updated_at)
-       VALUES ($1,$2::jsonb,'queued',$3,$3)
+      `INSERT INTO evolution_jobs(id, input, kind, status, created_at, updated_at)
+       VALUES ($1,$2::jsonb,'evolution','queued',$3,$3)
+       RETURNING *`,
+      [id, JSON.stringify(input), clock.toISOString()],
+    );
+    return toJob<TInput, never>(result.rows[0]);
+  }
+
+  async enqueueBenchmark<TInput>(input: TInput, clock = new Date()): Promise<EvolutionJob<TInput>> {
+    const id = createDeterministicId(
+      "run",
+      `benchmark-${clock.getTime()}-${crypto.randomUUID()}`,
+    );
+    const result = await this.#pool.query(
+      `INSERT INTO evolution_jobs(id, input, kind, status, created_at, updated_at)
+       VALUES ($1,$2::jsonb,'benchmark','queued',$3,$3)
        RETURNING *`,
       [id, JSON.stringify(input), clock.toISOString()],
     );
@@ -595,20 +707,21 @@ export class LaboratoryRepository {
   ): Promise<EvolutionJob<TInput> | null> {
     const safeLeaseTimeoutSeconds = Math.max(30, Math.trunc(leaseTimeoutSeconds));
     const staleBefore = new Date(Date.now() - safeLeaseTimeoutSeconds * 1_000).toISOString();
+    // Betingelsen gjentas i UPDATE-leddet. Dersom en annen worker allerede har
+    // overtatt jobben, er leasen frisk og raden skal ikke oppdateres. Da kan
+    // to workers aldri overta samme jobb, selv om de raker hverandre.
     const result = await this.#pool.query(
-      `WITH next_job AS (
+      `UPDATE evolution_jobs
+       SET status='running', lease_owner=$1, leased_at=now(), updated_at=now(), error=NULL
+       WHERE id = (
          SELECT id FROM evolution_jobs
          WHERE status='queued'
             OR (status='running' AND leased_at < $2)
          ORDER BY created_at
          LIMIT 1
-         FOR UPDATE SKIP LOCKED
        )
-       UPDATE evolution_jobs j
-       SET status='running', lease_owner=$1, leased_at=now(), updated_at=now(), error=NULL
-       FROM next_job
-       WHERE j.id=next_job.id
-       RETURNING j.*`,
+         AND (status='queued' OR (status='running' AND leased_at < $2))
+       RETURNING *`,
       [workerId, staleBefore],
     );
     const row = result.rows[0];

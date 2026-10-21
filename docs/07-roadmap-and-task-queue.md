@@ -474,6 +474,16 @@ Verify Playground and live duel at narrow viewport, touch behavior and no overfl
 - **Mobilverifisering (TASK-015):** `e2e/mobile.spec.ts` kjøres på Playwright-prosjektet `mobile-chrome` (Pixel 5) og sjekker designer → forhåndsvisning → duell → «etter duellen»-panel uten horisontal overløp, synlige feilmeldinger eller konsollfeil.
 - **Bevis:** `pnpm verify` grønn (93 vitest-tester), `pnpm test:e2e` grønn for både `chromium` og `mobile-chrome` (3 tester, 1 forventet skip). Benchmark-serien kjøres fortsatt i nettleseren og er derfor **ikke** et persistert laboratorieartefakt; neste milepæl er å gjøre serien til en lagret, signert og rapporterbar jobb.
 
+### Implementasjonsbevis per 2026-10-21 — Benchmark som laboratorieartefakt
+
+- **Nytt kontraktlag:** `BenchmarkRequest`, `BenchmarkRun`, `BenchmarkEvaluation` og `BenchmarkSummary` ligger i `@ai-lab/domain` med fast evaluatorversjon `benchmark-side-swap-v1`. Evalueringsreglene (95 % Wilson-intervall, snittmargin, sidebalanse) ligger i `@ai-lab/evaluation` og beregnes av serveren, ikke av nettleseren.
+- **Ny motor:** `@ai-lab/benchmark` kjører Best-of-N med automatisk sidebytte, egen seed per kamp, deterministisk match-ID, samlet token- og kallbruk, resume av lagrede duell-steg og `runBenchmark()` som returnerer et valideringssikkert `BenchmarkRun`.
+- **Kø og worker:** `evolution_jobs` har nå en `kind`-kolonne (`evolution` | `benchmark`). Samme lease-, heartbeat- og resume-mekanisme dekker begge. `workers/runner/src/job-runner.ts` er skilt fra worker-loopen slik at jobb-utførelsen kan testes uten en langlivet prosess.
+- **Persistens:** `benchmark_runs` lagrer hele serien (arena, agenter, seed, evaluatorversjon, alle dueller med hendelseslogg, evaluering og bruk). Duellene knyttes til serien via `duel_runs.benchmark_run_id`, slik at replay og provenance er mulig.
+- **Rapporter:** `POST /api/reports/benchmark` eksporterer sammenligningsrapporten som PDF, HTML og JSON. Beviset utstedes på nytt hver gang resultatet leses, og rapporten inneholder resultat, usikkerhetsintervall, alle kampene, providerproveniens og en begrensningstekst.
+- **API og UI:** `POST /api/benchmarks` kølegger serien, `GET /api/benchmarks/[jobId]` gir status og fremdrift, og Playground-panelet «Etter duellen» viser serverens beregnede resultat med eksportknapper. Serien krever PostgreSQL og en kjørende worker; uten dem er knappen låst med en forklaring.
+- **Bevis:** `pnpm verify` grønn (104 vitest-tester), inkludert `workers/runner/src/job-runner.test.ts` som kølegger en serie, kjører den gjennom workeren og kontrollerer at jobben fullføres, at `benchmark_runs` er skrevet og at en ugyldig jobb markeres som feilet.
+
 ## Do not start yet
 
 Until the P1 loop works, avoid:

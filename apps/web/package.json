@@ -11,6 +11,7 @@
   "dependencies": {
     "@ai-lab/agents": "workspace:*",
     "@ai-lab/arena": "workspace:*",
+    "@ai-lab/benchmark": "workspace:*",
     "@ai-lab/db": "workspace:*",
     "@ai-lab/domain": "workspace:*",
     "@ai-lab/evaluation": "workspace:*",

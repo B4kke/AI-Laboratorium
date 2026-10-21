@@ -555,3 +555,140 @@ export const EvaluationSchema = z
   .strict();
 
 export type Evaluation = z.infer<typeof EvaluationSchema>;
+
+/**
+ * Benchmark (Best-of-N) er et selvstendig laboratorieartefakt: to agenter
+ * spiller en serie seedede dueller med automatisk sidebytte, og resultatet
+ * rapporteres med usikkerhetsintervall og full proveniens.
+ */
+export const benchmarkEvaluatorVersion = "benchmark-side-swap-v1" as const;
+
+export const BenchmarkEvaluatorVersionSchema = z.literal(benchmarkEvaluatorVersion);
+
+export const ConfidenceIntervalSchema = z
+  .object({
+    confidence: z.literal(0.95),
+    lower: z.number().min(0).max(1),
+    upper: z.number().min(0).max(1),
+  })
+  .strict();
+
+export type ConfidenceInterval = z.infer<typeof ConfidenceIntervalSchema>;
+
+export const BenchmarkSideSchema = z.enum(["a", "b"]);
+
+export type BenchmarkSide = z.infer<typeof BenchmarkSideSchema>;
+
+export const BenchmarkAgentEvaluationSchema = z
+  .object({
+    agent: BenchmarkSideSchema,
+    averageMargin: z.number(),
+    averageScore: z.number(),
+    draws: z.number().int().nonnegative(),
+    losses: z.number().int().nonnegative(),
+    sampleCount: z.number().int().positive(),
+    sideCounts: z
+      .object({
+        a: z.number().int().nonnegative(),
+        b: z.number().int().nonnegative(),
+      })
+      .strict(),
+    winRate: z.number().min(0).max(1),
+    winRateInterval: ConfidenceIntervalSchema,
+    wins: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export type BenchmarkAgentEvaluation = z.infer<typeof BenchmarkAgentEvaluationSchema>;
+
+export const BenchmarkEvaluationSchema = z
+  .object({
+    agentA: BenchmarkAgentEvaluationSchema,
+    agentB: BenchmarkAgentEvaluationSchema,
+    draws: z.number().int().nonnegative(),
+    sampleCount: z.number().int().positive(),
+    sideBalance: z
+      .object({
+        a: z.number().int().nonnegative(),
+        b: z.number().int().nonnegative(),
+      })
+      .strict(),
+  })
+  .strict();
+
+export type BenchmarkEvaluation = z.infer<typeof BenchmarkEvaluationSchema>;
+
+export const BenchmarkRequestSchema = z
+  .object({
+    agentA: AgentConfigurationSchema,
+    agentB: AgentConfigurationSchema,
+    arenaId: z.string().trim().min(1).max(64).optional(),
+    arenaSpec: ArenaSpecSchema.optional(),
+    seed: SeedSchema,
+    trials: z.number().int().min(2).max(8),
+  })
+  .strict()
+  .superRefine((request, context) => {
+    if ((request.arenaId === undefined) === (request.arenaSpec === undefined)) {
+      context.addIssue({
+        code: "custom",
+        message: "Oppgi nøyaktig én av arenaId og arenaSpec",
+        path: ["arenaId"],
+      });
+    }
+    if (request.trials % 2 !== 0) {
+      context.addIssue({
+        code: "custom",
+        message: "Antall dueller i en serie må være et partall for å balansere sidene",
+        path: ["trials"],
+      });
+    }
+  });
+
+export type BenchmarkRequest = z.infer<typeof BenchmarkRequestSchema>;
+
+export const BenchmarkMatchSchema = z
+  .object({
+    agentASide: BenchmarkSideSchema,
+    result: DuelResultSchema,
+  })
+  .strict();
+
+export type BenchmarkMatch = z.infer<typeof BenchmarkMatchSchema>;
+
+export const BenchmarkRunSchema = z
+  .object({
+    agentAName: z.string().trim().min(1).max(60),
+    agentBName: z.string().trim().min(1).max(60),
+    arena: ArenaSpecSchema,
+    createdAt: IsoDateSchema,
+    completedAt: IsoDateSchema,
+    evaluatorVersion: BenchmarkEvaluatorVersionSchema,
+    evaluation: BenchmarkEvaluationSchema,
+    id: EntityIdSchema,
+    matches: z.array(BenchmarkMatchSchema).min(2).max(8),
+    seed: SeedSchema,
+    trials: z.number().int().min(2).max(8),
+    usage: DuelUsageSchema,
+  })
+  .strict();
+
+export type BenchmarkRun = z.infer<typeof BenchmarkRunSchema>;
+
+/** Kompakt oversikt over en benchmark, uten de store duell-hendelsesloggene. */
+export const BenchmarkSummarySchema = z
+  .object({
+    agentAName: z.string().trim().min(1).max(60),
+    agentBName: z.string().trim().min(1).max(60),
+    arenaId: z.string().trim().min(1).max(64),
+    arenaTitle: z.string().trim().min(1).max(100),
+    arenaVersion: z.string().trim().min(1).max(30),
+    completedAt: IsoDateSchema,
+    evaluation: BenchmarkEvaluationSchema,
+    id: EntityIdSchema,
+    seed: SeedSchema,
+    trials: z.number().int().min(2).max(8),
+  })
+  .strict();
+
+export type BenchmarkSummary = z.infer<typeof BenchmarkSummarySchema>;

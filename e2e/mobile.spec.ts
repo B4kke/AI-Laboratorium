@@ -37,7 +37,9 @@ test("mobil: designer, forhåndsvisning og duell uten horisontal overløp", asyn
     page.getByText(/Direkte strøm|Avspilling pågår|Avspilling fullført/),
   ).toBeVisible({ timeout: 20_000 });
   await expect(page.getByRole("button", { name: "Start hurtigduell" })).toBeEnabled();
-  await expect(page.getByRole("region", { name: "Etter duellen" })).toBeVisible();
+  const afterDuel = page.getByRole("region", { name: "Etter duellen" });
+  await expect(afterDuel).toBeVisible();
+  await expect(afterDuel.getByRole("button", { name: "Kjør serie" })).toBeDisabled();
   expect(await viewportOverflow(page)).toBeLessThanOrEqual(1);
   await expect(page.getByRole("alert", { name: "Feilmelding" })).toHaveCount(0);
   expect(consoleErrors).toEqual([]);

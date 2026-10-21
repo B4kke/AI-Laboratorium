@@ -11,9 +11,11 @@ Dette er den operative sjekklisten for AI-Laboratorium. Den forutsetter at deplo
 5. For NVIDIA: legg bare bekreftede gratis-ID-er i `NVIDIA_CONFIRMED_FREE_MODELS`.
 6. Sett `REPORT_SIGNING_SECRET` til minst 32 tilfeldige tegn.
 7. Hvis en ekstern provider-nøkkel er satt, sett også en separat `AI_LAB_ACCESS_TOKEN` til minst 32 tilfeldige tegn.
-8. Sett `DATABASE_URL` for agentbibliotek/Evolution og start `pnpm --filter @ai-lab/runner worker` i en separat prosess.
+8. Sett `DATABASE_URL` for agentbibliotek/Evolution/benchmark og start `pnpm --filter @ai-lab/runner worker` i en separat prosess.
 
 Lokale baselines krever ingen hemmeligheter og bør alltid brukes til smoke-test.
+
+`DATABASE_URL=pgmem:local` kjører en PostgreSQL-lignende database **i prosessen**. Den er praktisk for tester og for å utforske API-et i én prosess, men webappen og workeren får hver sin database, så køjobber (Evolution og benchmark) blir aldri plukket opp. Køjobber krever derfor en ekte PostgreSQL.
 
 ## Vercel
 
@@ -23,7 +25,7 @@ Lokale baselines krever ingen hemmeligheter og bør alltid brukes til smoke-test
 - Install Command: `pnpm install --frozen-lockfile`.
 - Build Command: `pnpm build`.
 - Health check etter deploy: `GET /api/health` skal svare `200` og `status: "klar"`.
-- Aktiver Vercel Firewall-ratebegrensning for `/api/duels`, `/api/arena/design`, `/api/evolution`, `/api/providers` og `/api/reports/duel` i en offentlig flerinstans-deploy.
+- Aktiver Vercel Firewall-ratebegrensning for `/api/duels`, `/api/arena/design`, `/api/benchmarks`, `/api/evolution`, `/api/providers`, `/api/reports/duel` og `/api/reports/benchmark` i en offentlig flerinstans-deploy.
 
 Miljøvariabler settes separat for Development, Preview og Production. Preview skal ikke få produksjonsnøkler dersom en smalere nøkkel eller lokale baselines er tilstrekkelig.
 
@@ -40,8 +42,9 @@ Etter preview-deploy:
 3. Bekreft med scripted kontroller at replay går til siste hendelse og viser samme fingeravtrykk ved samme seed. Faktiske LLM-kjøringer får alltid unik kamp-ID og kan gi ulikt fingeravtrykk selv med samme seed.
 4. Last ned PDF og kontroller at filen starter med en lesbar rapportside.
 5. Lagre minst ti agenter, bekreft «Agent N», SOUL.md, filer og minne etter reload, og kjør minst to utslagsrunder med ekte modeller. Kontroller agentselvrefleksjon, hoved-AI-avgjørelse, nye immutable snapshots under stabil Agent N-identitet, SOUL-/taktikkdiff, minneskriv med match-provenance, lineage, retired-status, én sluttmutert agent og holdout-resultat.
-6. Kontroller runtime-loggene for `start`, `done`, status og varighet på API-kall.
-7. Bekreft at en for stor JSON-kropp gir `413`, at gjentatte kall gir `429`, og at eksterne modeller gir `401` uten korrekt Bearer-token.
+6. Kjør en benchmark-serie (Best av 4) og bekreft at jobben går fra «kølagt» til «fullført», at serien vises i «Etter duellen» med 95 %-intervall og sidebalanse, og at eksport av PDF/HTML/JSON gir en rapport med evaluatorversjon, alle fire kampene og providerproveniens.
+7. Kontroller runtime-loggene for `start`, `done`, status og varighet på API-kall.
+8. Bekreft at en for stor JSON-kropp gir `413`, at gjentatte kall gir `429`, og at eksterne modeller gir `401` uten korrekt Bearer-token.
 
 ## Observabilitet
 

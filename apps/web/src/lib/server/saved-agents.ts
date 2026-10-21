@@ -13,6 +13,7 @@ import {
   createEntityId,
   type AgentConfiguration,
   type AgentSnapshot,
+  type BenchmarkRequest,
   type DuelRequest,
 } from "@ai-lab/domain";
 import { z } from "zod";
@@ -94,6 +95,24 @@ export async function resolveDuelAgentSnapshots(input: DuelRequest): Promise<Due
   ]);
   if (agentA.id === agentB.id && agentA.snapshotId === agentB.snapshotId) {
     throw new ApiInputError("Velg to forskjellige agent-snapshots i en duell");
+  }
+  return { ...input, agentA, agentB };
+}
+
+/**
+ * Løser lagrede agenter før en benchmark kølegges. Da inneholder jobb-inputen
+ * en fullstendig, reproduksjonbar agentbeskrivelse som workeren kan kjøre
+ * uten å slå opp databasen på nytt.
+ */
+export async function resolveBenchmarkAgentSnapshots(
+  input: BenchmarkRequest,
+): Promise<BenchmarkRequest> {
+  const [agentA, agentB] = await Promise.all([
+    resolveSavedAgent(input.agentA),
+    resolveSavedAgent(input.agentB),
+  ]);
+  if (agentA.id === agentB.id && agentA.snapshotId === agentB.snapshotId) {
+    throw new ApiInputError("Velg to forskjellige agent-snapshots i en serie");
   }
   return { ...input, agentA, agentB };
 }

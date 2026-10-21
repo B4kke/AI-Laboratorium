@@ -19,6 +19,7 @@ Prosjektet er en vertikal laboratorieimplementasjon med to eksplisitt adskilte m
 - persistent agentbibliotek med direkte «Agent N»-oppslag som binder modell, immutable snapshot, `SOUL.md`, virtuelle filer og versjonert minne
 - ekte agent-til-agent-dialog: hver replikk vises ordrett og føres inn i neste modellkall sammen med SOUL, minne og filer
 - duel-eskalering: ny startverdi, sidebytte, Best-of-N-serie med 95 % Wilson-intervall, sammenligning av dueller og lagring som mal
+- benchmark-serie som kølagt laboratorieartefakt: seedede kamper med automatisk sidebytte, persistens, evaluatorversjon og signert sammenligningsrapport i PDF, HTML og JSON
 - købasert utslagsevolusjon med 1–100 valgte runder, 10–100 agenter, sentral providerkonfigurasjon og valgfri modell/lagret agent per plass
 - totrinns mutasjon der hver overlevende modell først foreslår egen `SOUL.md`/minne/taktikk, før en valgt hoved-AI validerer og avgjør neste immutable snapshot
 - eliminering til nøyaktig én sluttmutert agent, med provenance, diff, lineage og retirement uten sletting
@@ -100,6 +101,7 @@ pnpm --filter @ai-lab/runner worker
 | `apps/web` | Next.js App Router, norsk UI, API-ruter og observabilitet |
 | `packages/domain` | versjonerte Zod-kontrakter og entitets-ID-er |
 | `packages/arena` | arenaer, semantisk validering, designer og duellmotor |
+| `packages/benchmark` | Best-of-N-serie: seeding, sidebytte, evaluering og laboratorieartefakt |
 | `packages/events` | typede hendelser, append-only store og lesbar replay-projeksjon |
 | `packages/providers` | provider-policy, modelloppdagelse, retries og circuit breaker |
 | `packages/agents` | uforanderlige genomer, mutasjoner, diff og begrenset minne |
@@ -121,11 +123,14 @@ pnpm --filter @ai-lab/runner worker
 | `/api/arena/design` | `POST` | lag og valider en arena fra norsk fritekst |
 | `/api/arena/templates` | `GET`, `POST` | list eller lag versjonerte arena-maler |
 | `/api/duels` | `POST` | kjør en seedet Quick Duel |
+| `/api/benchmarks` | `GET`, `POST` | list eller kølegg en benchmark-serie |
+| `/api/benchmarks/[jobId]` | `GET` | les køstatus, fremdrift og ferdig benchmark-artefakt |
 | `/api/evolution` | `POST` | valider og kølegg et persistent evolusjonsløp |
 | `/api/evolution/[jobId]` | `GET` | les køstatus, fremdrift og ferdig resultat |
 | `/api/reports/duel` | `POST` | eksporter PDF, HTML eller JSON |
+| `/api/reports/benchmark` | `POST` | eksporter sammenligningsrapport for en benchmark-serie |
 
-Alle skriveendepunkter har inkrementelle bytegrenser, runtime-validering og per-klient/global rategrense mot misbruk. Verken Quick Duel eller Evolution har en selvpålagt providerkall-/token-/kostnadsgrense: brukerens valgte arena, runder og populasjon er stoppbetingelsen, mens kall og tokens måles informativt. Evolution-jobben kjører utenfor HTTP-levetiden. Rapporter krever et serverutstedt resultatbevis.
+Alle skriveendepunkter har inkrementelle bytegrenser, runtime-validering og per-klient/global rategrense mot misbruk. Verken Quick Duel, benchmark eller Evolution har en selvpålagt providerkall-/token-/kostnadsgrense: brukerens valgte arena, runder og populasjon er stoppbetingelsen, mens kall og tokens måles informativt. Benchmark- og Evolution-jobber kjøres i køen, utenfor HTTP-levetiden. Rapporter krever et serverutstedt resultatbevis.
 
 ## Deploy på Vercel
 
@@ -152,9 +157,10 @@ docker run --rm -p 3000:3000 \
 
 ## Driftsgrenser
 
-- Quick Duel kan kjøres uten database som et midlertidig forsøk; lagrede agenter, historikk og Evolution krever PostgreSQL.
+- Quick Duel kan kjøres uten database som et midlertidig forsøk; lagrede agenter, historikk, benchmark-serier og Evolution krever PostgreSQL og en kjørende worker.
 - Eksterne modellkall er avhengige av providerens tilgjengelighet og kvote; ved ugyldig eller feilet ekte modellrespons stopper duellen eksplisitt. UI-et viser aldri en fabrikkert standardreplikk som om den kom fra modellen.
 - Evolution bruker bare ekte, konfigurerte modellproviders. Scripted baselines er avgrenset til merkede kontroller og tester.
+- Køen kjører både evolusjon og benchmark. Jobber som ikke fullføres, blir leid ut på nytt etter at leasen er utløpt, og duell-steg gjenbrukes slik at en restart ikke gir motstridende resultater.
 - Store løp kan bruke betydelig kvote og tid. UI og API viser/validerer estimert antall modellkall, og workeren må dimensjoneres etter providerens faktiske rategrenser.
 - Applikasjonsgrensene beskytter hver instans. En offentlig flerinstans-deploy skal i tillegg bruke distribuert ratebegrensning i Vercel Firewall, Render Edge/egnet proxy eller tilsvarende ingress.
 - Sentral loggdrain eller ekstern feilsporing må aktiveres i hostingkontoen hvis produksjonskravene krever varsling utenfor Vercels runtime-logger.

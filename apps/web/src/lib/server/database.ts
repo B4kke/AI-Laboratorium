@@ -21,7 +21,7 @@ export function getLaboratoryRepository(): Promise<LaboratoryRepository> {
   const configured = connectionString();
   if (configured === undefined) {
     throw new ApiUnavailableError(
-      "Agentbibliotek og Evolution krever en konfigurert PostgreSQL DATABASE_URL",
+      "Agentbibliotek, Evolution og benchmark krever en konfigurert PostgreSQL DATABASE_URL",
     );
   }
   repositoryPromise ??= createLaboratoryRepository(configured).then(ensureRepositorySchema);

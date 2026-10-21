@@ -1,4 +1,4 @@
-export const databaseSchemaVersion = 5;
+export const databaseSchemaVersion = 6;
 
 export const databaseSchemaSql = `
 CREATE TABLE IF NOT EXISTS schema_versions (
@@ -68,9 +68,13 @@ CREATE TABLE IF NOT EXISTS duel_runs (
 ALTER TABLE duel_runs ADD COLUMN IF NOT EXISTS evolution_job_id text;
 ALTER TABLE duel_runs ADD COLUMN IF NOT EXISTS generation_number integer;
 ALTER TABLE duel_runs ADD COLUMN IF NOT EXISTS evolution_step_id text;
+ALTER TABLE duel_runs ADD COLUMN IF NOT EXISTS benchmark_run_id text;
 
 CREATE INDEX IF NOT EXISTS duel_runs_evolution_job_idx
   ON duel_runs(evolution_job_id, completed_at DESC);
+
+CREATE INDEX IF NOT EXISTS duel_runs_benchmark_run_idx
+  ON duel_runs(benchmark_run_id, completed_at ASC);
 
 CREATE TABLE IF NOT EXISTS events (
   id text PRIMARY KEY,
@@ -85,6 +89,7 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE TABLE IF NOT EXISTS evolution_jobs (
   id text PRIMARY KEY,
   input jsonb NOT NULL,
+  kind varchar(20) NOT NULL DEFAULT 'evolution' CHECK (kind IN ('evolution', 'benchmark')),
   status varchar(20) NOT NULL CHECK (status IN ('queued', 'running', 'completed', 'failed')),
   progress jsonb,
   result jsonb,
@@ -95,8 +100,14 @@ CREATE TABLE IF NOT EXISTS evolution_jobs (
   updated_at timestamptz NOT NULL
 );
 
+ALTER TABLE evolution_jobs
+  ADD COLUMN IF NOT EXISTS kind varchar(20) NOT NULL DEFAULT 'evolution';
+
 CREATE INDEX IF NOT EXISTS evolution_jobs_claim_idx
   ON evolution_jobs(status, created_at);
+
+CREATE INDEX IF NOT EXISTS evolution_jobs_kind_idx
+  ON evolution_jobs(kind, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS evolution_feed_events (
   event_id text PRIMARY KEY,
@@ -151,6 +162,23 @@ CREATE TABLE IF NOT EXISTS arena_templates (
 
 CREATE INDEX IF NOT EXISTS arena_templates_created_idx
   ON arena_templates(created_at DESC, id);
+
+CREATE TABLE IF NOT EXISTS benchmark_runs (
+  id text PRIMARY KEY,
+  arena_id varchar(64) NOT NULL,
+  arena_version varchar(30) NOT NULL,
+  agent_a_name varchar(60) NOT NULL,
+  agent_b_name varchar(60) NOT NULL,
+  seed varchar(128) NOT NULL,
+  trials integer NOT NULL CHECK (trials BETWEEN 2 AND 8),
+  evaluator_version varchar(32) NOT NULL,
+  run jsonb NOT NULL,
+  created_at timestamptz NOT NULL,
+  completed_at timestamptz NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS benchmark_runs_created_idx
+  ON benchmark_runs(created_at DESC, id);
 
 INSERT INTO schema_versions(version) VALUES (${databaseSchemaVersion})
 ON CONFLICT (version) DO NOTHING;

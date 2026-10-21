@@ -29,6 +29,7 @@ export function GET(request: Request) {
       {
         capabilities: {
           agentLibrary: databaseReady,
+          benchmarkQueue: databaseReady,
           evolutionQueue: databaseReady,
         },
         commit: process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) ?? "lokal",

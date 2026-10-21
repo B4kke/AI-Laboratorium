@@ -1,13 +1,21 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 import { stableStringify } from "@ai-lab/arena";
-import { DuelResultSchema, type DuelResult } from "@ai-lab/domain";
+import {
+  BenchmarkRunSchema,
+  DuelResultSchema,
+  type BenchmarkRun,
+  type DuelResult,
+} from "@ai-lab/domain";
 
-import { ApiUnauthorizedError, ApiUnavailableError } from "./http";
+import { ApiInputError, ApiUnauthorizedError, ApiUnavailableError } from "./http";
 
 const TOKEN_VERSION = "v1";
 const TOKEN_TTL_SECONDS = 15 * 60;
 const developmentSecret = "ai-laboratorium-kun-for-lokal-utvikling-2026";
+
+/** Rapporter kan skrives for én duell eller for en hel benchmark-serie. */
+export type ReportSubject = BenchmarkRun | DuelResult;
 
 type TokenOptions = { nowMs?: number; secret?: string };
 
@@ -25,27 +33,35 @@ export function isReportSigningConfigured(): boolean {
   return process.env.NODE_ENV !== "production" || (secret !== undefined && secret.length >= 32);
 }
 
-function payload(result: DuelResult, expiresAt: number): string {
-  return `${TOKEN_VERSION}.${expiresAt}.${stableStringify(result)}`;
+function parseSubject(subject: ReportSubject): ReportSubject {
+  const duel = DuelResultSchema.safeParse(subject);
+  if (duel.success) return duel.data;
+  const benchmark = BenchmarkRunSchema.safeParse(subject);
+  if (benchmark.success) return benchmark.data;
+  throw new ApiInputError("Rapportemnet er verken en gyldig duell eller en gyldig benchmark");
+}
+
+function payload(subject: ReportSubject, expiresAt: number): string {
+  return `${TOKEN_VERSION}.${expiresAt}.${stableStringify(subject)}`;
 }
 
 function signature(value: string, secret: string): string {
   return createHmac("sha256", secret).update(value).digest("base64url");
 }
 
-export function createReportToken(resultInput: DuelResult, options: TokenOptions = {}): string {
-  const result = DuelResultSchema.parse(resultInput);
+export function createReportToken(subjectInput: ReportSubject, options: TokenOptions = {}): string {
+  const subject = parseSubject(subjectInput);
   const expiresAt = Math.floor((options.nowMs ?? Date.now()) / 1_000) + TOKEN_TTL_SECONDS;
   const prefix = `${TOKEN_VERSION}.${expiresAt}`;
-  return `${prefix}.${signature(payload(result, expiresAt), signingSecret(options.secret))}`;
+  return `${prefix}.${signature(payload(subject, expiresAt), signingSecret(options.secret))}`;
 }
 
 export function verifyReportToken(
-  resultInput: DuelResult,
+  subjectInput: ReportSubject,
   token: string,
   options: TokenOptions = {},
 ): void {
-  const result = DuelResultSchema.parse(resultInput);
+  const subject = parseSubject(subjectInput);
   const match = /^(v1)\.(\d{10})\.([A-Za-z0-9_-]{43})$/.exec(token);
   if (match === null) throw new ApiUnauthorizedError("Rapportbeviset er ugyldig");
 
@@ -55,7 +71,7 @@ export function verifyReportToken(
     throw new ApiUnauthorizedError("Rapportbeviset har utløpt");
   }
 
-  const expected = signature(payload(result, expiresAt), signingSecret(options.secret));
+  const expected = signature(payload(subject, expiresAt), signingSecret(options.secret));
   const supplied = match[3] ?? "";
   const suppliedBuffer = Buffer.from(supplied);
   const expectedBuffer = Buffer.from(expected);
@@ -63,6 +79,6 @@ export function verifyReportToken(
     suppliedBuffer.byteLength !== expectedBuffer.byteLength ||
     !timingSafeEqual(suppliedBuffer, expectedBuffer)
   ) {
-    throw new ApiUnauthorizedError("Rapportbeviset samsvarer ikke med duellresultatet");
+    throw new ApiUnauthorizedError("Rapportbeviset samsvarer ikke med resultatet");
   }
 }

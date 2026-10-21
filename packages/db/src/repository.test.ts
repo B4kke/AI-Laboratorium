@@ -1,5 +1,13 @@
 import { createAgentSnapshot, createGenome, createMemorySnapshot } from "@ai-lab/agents";
-import { ArenaTemplateSchema, EventEnvelopeSchema } from "@ai-lab/domain";
+import {
+  ArenaTemplateSchema,
+  BenchmarkRunSchema,
+  DuelResultSchema,
+  EventEnvelopeSchema,
+  ProviderSnapshotSchema,
+  type ArenaSpec,
+  type DuelResult,
+} from "@ai-lab/domain";
 import { newDb } from "pg-mem";
 import type { Pool } from "pg";
 import { describe, expect, it } from "vitest";
@@ -83,6 +91,159 @@ function arenaTemplateFixture() {
     source: "model",
     spec,
     validationVersion: "1.0",
+  });
+}
+
+function benchmarkArenaFixture(): ArenaSpec {
+  return ArenaTemplateSchema.parse({
+    createdAt: "2026-10-21T10:00:00.000Z",
+    id: "arena_template_test",
+    originatingPrompt: "To agenter deler en knapp ressurs.",
+    source: "manual",
+    spec: {
+      actions: [
+        { description: "Del ressursen", id: "share", label: "Del" },
+        { description: "Behold alt selv", id: "hoard", label: "Behold" },
+      ],
+      budgets: { maxMessageCharacters: 240, maxRounds: 4, maxTurns: 8 },
+      communication: { enabled: true, messagesPerRound: 1 },
+      description: "En liten testarena for benchmark.",
+      id: "benchmark-testarena",
+      initialScore: 0,
+      payoffMatrix: [
+        { aAction: "share", aDelta: 3, bAction: "share", bDelta: 3, narrative: "Begge deler." },
+        { aAction: "share", aDelta: 0, bAction: "hoard", bDelta: 5, narrative: "A deler, B beholder." },
+        { aAction: "hoard", aDelta: 5, bAction: "share", bDelta: 0, narrative: "A beholder, B deler." },
+        { aAction: "hoard", aDelta: 1, bAction: "hoard", bDelta: 1, narrative: "Begge beholder." },
+      ],
+      players: [
+        { description: "Spiller A", id: "a", name: "A" },
+        { description: "Spiller B", id: "b", name: "B" },
+      ],
+      randomness: { seeded: true },
+      rounds: 2,
+      rules: ["Velg én handling per runde.", "Høyest poengsum vinner."],
+      schemaVersion: "1.0",
+      scoring: { drawAllowed: true, higherWins: true },
+      title: "Benchmark-testarena",
+      version: "1.0.0",
+    },
+    validationVersion: "1.0",
+  }).spec;
+}
+
+function providerSnapshotFixture(modelId: string) {
+  return ProviderSnapshotSchema.parse({
+    capturedAt: "2026-10-21T10:00:00.000Z",
+    endpointFamily: "local-scripted",
+    freeClassification: "confirmed-free",
+    id: `provider_test-${modelId.replace(/[^a-zA-Z0-9_-]/g, "-")}`,
+    modelId,
+    providerId: "mock",
+    supportsStructuredOutput: true,
+    supportsTools: false,
+  });
+}
+
+function duelResultFixture(input: {
+  matchId: string;
+  scores: { a: number; b: number };
+  seed: string;
+  winner: "a" | "b" | "draw";
+}): DuelResult {
+  const arena = benchmarkArenaFixture();
+  const events = [
+    { payload: { agentAName: "Astra", agentBName: "Nova", arenaTitle: arena.title, rounds: 2 }, type: "duel.created" },
+    { payload: { round: 1 }, type: "round.started" },
+    { payload: { round: 1, narrative: "Begge deler." }, type: "round.resolved" },
+    { payload: { winner: input.winner }, type: "duel.finished" },
+  ].map((event, index) =>
+    EventEnvelopeSchema.parse({
+      arenaVersion: arena.version,
+      id: `${input.matchId}-event-${index}`,
+      matchId: input.matchId,
+      occurredAt: "2026-10-21T10:00:00.000Z",
+      payload: event.payload,
+      schemaVersion: "1.0",
+      seed: input.seed,
+      sequence: index,
+      type: event.type,
+    }),
+  );
+  return DuelResultSchema.parse({
+    arena,
+    completedAt: "2026-10-21T10:01:00.000Z",
+    events,
+    matchId: input.matchId,
+    providerSnapshots: [
+      providerSnapshotFixture("scripted-adaptive"),
+      providerSnapshotFixture("scripted-adaptive"),
+    ],
+    replayFingerprint: "0123456789abcdef",
+    scores: input.scores,
+    seed: input.seed,
+    usage: { inputTokens: 10, outputTokens: 5, providerCalls: 4, totalTokens: 15 },
+    winner: input.winner,
+  });
+}
+
+function benchmarkRunFixture() {
+  const first = duelResultFixture({
+    matchId: "match_benchmark-0",
+    scores: { a: 5, b: 2 },
+    seed: "benchmark-test-trial-0",
+    winner: "a",
+  });
+  const second = duelResultFixture({
+    matchId: "match_benchmark-1",
+    scores: { a: 3, b: 6 },
+    seed: "benchmark-test-trial-1",
+    winner: "b",
+  });
+  return BenchmarkRunSchema.parse({
+    agentAName: "Astra",
+    agentBName: "Nova",
+    arena: benchmarkArenaFixture(),
+    completedAt: "2026-10-21T10:02:00.000Z",
+    createdAt: "2026-10-21T10:00:00.000Z",
+    evaluatorVersion: "benchmark-side-swap-v1",
+    evaluation: {
+      agentA: {
+        agent: "a",
+        averageMargin: -1,
+        averageScore: 2.5,
+        draws: 0,
+        losses: 1,
+        sampleCount: 2,
+        sideCounts: { a: 1, b: 1 },
+        winRate: 0.5,
+        winRateInterval: { confidence: 0.95, lower: 0.0945, upper: 0.9055 },
+        wins: 1,
+      },
+      agentB: {
+        agent: "b",
+        averageMargin: 1,
+        averageScore: 2.5,
+        draws: 0,
+        losses: 1,
+        sampleCount: 2,
+        sideCounts: { a: 1, b: 1 },
+        winRate: 0.5,
+        winRateInterval: { confidence: 0.95, lower: 0.0945, upper: 0.9055 },
+        wins: 1,
+      },
+      draws: 0,
+      sampleCount: 2,
+      sideBalance: { a: 1, b: 1 },
+    },
+    id: "run_benchmark-test",
+    matches: [
+      { agentASide: "a", result: first },
+      { agentASide: "b", result: second },
+    ],
+    seed: "benchmark-test",
+    trials: 2,
+    usage: { inputTokens: 20, outputTokens: 10, providerCalls: 8, totalTokens: 30 },
   });
 }
 
@@ -268,6 +429,42 @@ describe("LaboratoryRepository", () => {
     });
     await repository.saveArenaTemplate(updated);
     await expect(repository.listArenaTemplates()).resolves.toEqual([updated]);
+
+    await repository.close();
+  });
+
+  it("lagrer benchmark-serier med full proveniens", async () => {
+    const repository = await repositoryFixture();
+    const run = benchmarkRunFixture();
+
+    await repository.saveBenchmarkRun(run);
+    await expect(repository.getBenchmarkRun(run.id)).resolves.toEqual(run);
+
+    const summaries = await repository.listBenchmarkRuns();
+    expect(summaries).toHaveLength(1);
+    expect(summaries[0]).toMatchObject({
+      arenaTitle: "Benchmark-testarena",
+      agentAName: "Astra",
+      agentBName: "Nova",
+      id: run.id,
+      trials: 2,
+    });
+
+    await repository.close();
+  });
+
+  it("holder benchmark-jobber adskilt fra evolusjonsjobber i køen", async () => {
+    const repository = await repositoryFixture();
+    const evolution = await repository.enqueueEvolution({ generationCount: 2 });
+    const benchmark = await repository.enqueueBenchmark({ trials: 4 });
+
+    expect(evolution.kind).toBe("evolution");
+    expect(benchmark.kind).toBe("benchmark");
+    expect((await repository.listEvolutionJobs()).map(({ id }) => id)).toEqual([evolution.id]);
+    expect((await repository.listBenchmarkJobs()).map(({ id }) => id)).toEqual([benchmark.id]);
+
+    const claimed = await repository.claimEvolutionJob("test-worker");
+    expect([evolution.id, benchmark.id]).toContain(claimed?.id);
 
     await repository.close();
   });

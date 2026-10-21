@@ -2,6 +2,9 @@ import type {
   AgentSnapshot,
   ArenaSpec,
   ArenaTemplate,
+  BenchmarkRequest,
+  BenchmarkRun,
+  BenchmarkSummary,
   DuelResult,
   LineageEdge,
 } from "@ai-lab/domain";
@@ -51,7 +54,6 @@ export type EvolutionEnqueueResponse = {
   estimatedProviderCalls: number;
   job: EvolutionJob<EvolutionRequest, StoredEvolutionResult>;
 };
-
 export type EvolutionStatusResponse = {
   feed: readonly EvolutionFeedItem[];
   job: EvolutionJob<EvolutionRequest, StoredEvolutionResult>;
@@ -70,6 +72,22 @@ export type ProviderCatalogEntry = {
 
 export type ProviderCatalogResponse = {
   providers: readonly ProviderCatalogEntry[];
+};
+
+export type BenchmarkEnqueueResponse = {
+  estimatedProviderCalls: number;
+  job: EvolutionJob<BenchmarkRequest, BenchmarkRun>;
+};
+
+export type BenchmarkStatusResponse = {
+  job: EvolutionJob<BenchmarkRequest, BenchmarkRun>;
+  reportToken?: string;
+  run: BenchmarkRun | null;
+};
+
+export type BenchmarkListResponse = {
+  jobs: readonly EvolutionJob<BenchmarkRequest, BenchmarkRun>[];
+  runs: readonly BenchmarkSummary[];
 };
 
 export async function readApiResponse<T>(response: Response): Promise<T> {

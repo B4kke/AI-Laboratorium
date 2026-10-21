@@ -1,10 +1,11 @@
 "use client";
 
-import type { DuelBenchmarkEvaluation, BenchmarkMatch } from "@ai-lab/evaluation";
+import type { BenchmarkRun } from "@ai-lab/domain";
 import {
   ArrowLeftRight,
   BarChart3,
   Dna,
+  Download,
   History,
   RotateCw,
   Save,
@@ -24,17 +25,19 @@ import {
 import type { DuelHistoryEntry } from "@/lib/laboratory-types";
 
 type DuelActionsProps = {
-  agentAName: string;
-  agentBName: string;
-  benchmark: DuelBenchmarkEvaluation | null;
-  benchmarkMatches: readonly BenchmarkMatch[];
-  benchmarkProgress: { completed: number; total: number } | null;
-  benchmarking: boolean;
+  benchmarkError: string | null;
+  benchmarkJobStatus: "completed" | "failed" | "queued" | "running" | null;
+  benchmarkProgress: { completedDuels: number; totalDuels: number } | null;
+  benchmarkRun: BenchmarkRun | null;
+  benchmarkRunning: boolean;
   busy: boolean;
   canPersistTemplates: boolean;
+  canRunSeries: boolean;
+  exporting: string | null;
   history: readonly DuelHistoryEntry[];
   onBenchmark: (trials: number) => void;
   onEvolve: () => void;
+  onExportBenchmark: (format: "html" | "json" | "pdf") => void;
   onNewSeed: () => void;
   onSaveTemplate: () => void;
   onSwapSides: () => void;
@@ -66,17 +69,19 @@ function agentScores(entry: DuelHistoryEntry): { a: number; b: number } {
 }
 
 export function DuelActions({
-  agentAName,
-  agentBName,
-  benchmark,
-  benchmarkMatches,
+  benchmarkError,
+  benchmarkJobStatus,
   benchmarkProgress,
-  benchmarking,
+  benchmarkRun,
+  benchmarkRunning,
   busy,
   canPersistTemplates,
+  canRunSeries,
+  exporting,
   history,
   onBenchmark,
   onEvolve,
+  onExportBenchmark,
   onNewSeed,
   onSaveTemplate,
   onSwapSides,
@@ -87,6 +92,7 @@ export function DuelActions({
 }: DuelActionsProps) {
   const [trials, setTrials] = useState("4");
   const trialCount = Number(trials);
+  const evaluation = benchmarkRun?.evaluation ?? null;
   return (
     <section
       aria-label="Etter duellen"
@@ -151,34 +157,54 @@ export function DuelActions({
           </Select>
           <Button
             className="flex-1"
-            disabled={busy || benchmarking}
+            disabled={busy || benchmarkRunning || !canRunSeries}
             onClick={() => onBenchmark(trialCount)}
             size="sm"
+            title={
+              canRunSeries
+                ? "Kjør serien i køen. Krever en kjørende worker."
+                : "Krever DATABASE_URL og en kjørende worker"
+            }
           >
-            <Swords /> {benchmarking ? "Kjører serie…" : "Kjør serie"}
+            <Swords /> {benchmarkRunning ? "Kjører serie…" : "Kjør serie"}
           </Button>
         </div>
       </div>
 
+      {benchmarkJobStatus === "queued" ? (
+        <p className="mt-3 text-[11px] leading-5 text-cyan-100">
+          Serien ligger i køen. Den kjøres av workeren, så den kan ta litt tid før første
+          duell er ferdig.
+        </p>
+      ) : null}
       {benchmarkProgress !== null ? (
         <p className="mt-3 text-[11px] leading-5 text-cyan-100">
-          Serie: {benchmarkProgress.completed} av {benchmarkProgress.total} dueller fullført.
-          Sidene byttes automatisk for hver kamp.
+          Serie: {benchmarkProgress.completedDuels} av {benchmarkProgress.totalDuels} dueller
+          fullført. Sidene byttes automatisk for hver kamp.
         </p>
+      ) : null}
+      {!canRunSeries ? (
+        <p className="mt-3 text-[11px] leading-5 text-amber-100">
+          Serien kjøres i køen og krever PostgreSQL plus en kjørende worker. Enkeltdueller
+          fungerer uten.
+        </p>
+      ) : null}
+      {benchmarkError !== null ? (
+        <p className="mt-3 text-[11px] leading-5 text-red-200">{benchmarkError}</p>
       ) : null}
       {saveMessage !== null ? (
         <p className="mt-3 text-[11px] leading-5 text-emerald-200">{saveMessage}</p>
       ) : null}
 
-      {benchmark !== null ? (
+      {evaluation !== null && benchmarkRun !== null ? (
         <div className="mt-4 rounded-xl border border-white/7 bg-black/15 p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="flex items-center gap-2 text-xs font-medium">
               <BarChart3 className="size-4 text-cyan-200" /> Serie-resultat
             </p>
             <p className="text-[10px] text-muted-foreground">
-              {benchmark.sampleCount} dueller · sidebalanse {benchmark.sideBalance.a}/
-              {benchmark.sideBalance.b} · {benchmark.draws} uavgjort
+              {evaluation.sampleCount} dueller · sidebalanse {evaluation.sideBalance.a}/
+              {evaluation.sideBalance.b} · {evaluation.draws} uavgjort
             </p>
           </div>
           <div className="mt-3 overflow-x-auto">
@@ -195,26 +221,27 @@ export function DuelActions({
               </thead>
               <tbody>
                 {[
-                  { evaluation: benchmark.agentA, name: agentAName },
-                  { evaluation: benchmark.agentB, name: agentBName },
-                ].map(({ evaluation, name }) => (
-                  <tr key={evaluation.agent}>
-                    <th className="border-b border-white/5 p-2 font-medium">{name}</th>
+                  { evaluation: evaluation.agentA, name: benchmarkRun.agentAName },
+                  { evaluation: evaluation.agentB, name: benchmarkRun.agentBName },
+                ].map((entry) => (
+                  <tr key={entry.evaluation.agent}>
+                    <th className="border-b border-white/5 p-2 font-medium">{entry.name}</th>
                     <td className="border-b border-white/5 p-2 font-mono text-emerald-200">
-                      {evaluation.wins}
+                      {entry.evaluation.wins}
                     </td>
                     <td className="border-b border-white/5 p-2 font-mono text-red-200">
-                      {evaluation.losses}
+                      {entry.evaluation.losses}
                     </td>
                     <td className="border-b border-white/5 p-2 font-mono">
-                      {evaluation.draws}
+                      {entry.evaluation.draws}
                     </td>
                     <td className="border-b border-white/5 p-2 font-mono">
-                      {percent(evaluation.winRate)} ({interval(evaluation.winRateInterval)})
+                      {percent(entry.evaluation.winRate)} (
+                      {interval(entry.evaluation.winRateInterval)})
                     </td>
                     <td className="border-b border-white/5 p-2 font-mono">
-                      {evaluation.averageMargin > 0 ? "+" : ""}
-                      {evaluation.averageMargin.toFixed(1)}
+                      {entry.evaluation.averageMargin > 0 ? "+" : ""}
+                      {entry.evaluation.averageMargin.toFixed(1)}
                     </td>
                   </tr>
                 ))}
@@ -222,7 +249,7 @@ export function DuelActions({
             </table>
           </div>
           <div className="mt-3 grid gap-1.5 text-[10px] text-muted-foreground sm:grid-cols-2 lg:grid-cols-4">
-            {benchmarkMatches.map((match, index) => (
+            {benchmarkRun.matches.map((match, index) => (
               <div
                 className="rounded-lg border border-white/6 bg-white/[0.02] px-2 py-1.5"
                 key={match.result.matchId}
@@ -231,8 +258,8 @@ export function DuelActions({
                 {match.result.winner === "draw"
                   ? "uavgjort"
                   : match.result.winner === match.agentASide
-                    ? agentAName
-                    : agentBName}{" "}
+                    ? benchmarkRun.agentAName
+                    : benchmarkRun.agentBName}{" "}
                 <span className="font-mono">
                   {match.agentASide === "a"
                     ? `${match.result.scores.a}–${match.result.scores.b}`
@@ -240,6 +267,22 @@ export function DuelActions({
                 </span>{" "}
                 · <span title={match.result.seed}>{match.result.seed.slice(0, 16)}</span>
               </div>
+            ))}
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <span className="text-[10px] text-muted-foreground">
+              Lagret som laboratorieartefakt · evaluator {benchmarkRun.evaluatorVersion}
+            </span>
+            {(["pdf", "html", "json"] as const).map((format) => (
+              <Button
+                disabled={exporting !== null}
+                key={format}
+                onClick={() => onExportBenchmark(format)}
+                size="sm"
+                variant="ghost"
+              >
+                <Download /> {exporting === format ? "Eksporterer…" : format.toUpperCase()}
+              </Button>
             ))}
           </div>
         </div>

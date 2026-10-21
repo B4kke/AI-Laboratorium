@@ -9,6 +9,7 @@ const nextConfig: NextConfig = {
   transpilePackages: [
     "@ai-lab/agents",
     "@ai-lab/arena",
+    "@ai-lab/benchmark",
     "@ai-lab/db",
     "@ai-lab/domain",
     "@ai-lab/events",
