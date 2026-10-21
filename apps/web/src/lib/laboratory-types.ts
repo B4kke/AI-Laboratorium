@@ -57,6 +57,7 @@ export type EvolutionEnqueueResponse = {
 export type EvolutionStatusResponse = {
   feed: readonly EvolutionFeedItem[];
   job: EvolutionJob<EvolutionRequest, StoredEvolutionResult>;
+  reportToken?: string;
 };
 
 export type EvolutionJobsResponse = {

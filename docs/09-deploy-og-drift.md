@@ -25,7 +25,7 @@ Lokale baselines krever ingen hemmeligheter og bør alltid brukes til smoke-test
 - Install Command: `pnpm install --frozen-lockfile`.
 - Build Command: `pnpm build`.
 - Health check etter deploy: `GET /api/health` skal svare `200` og `status: "klar"`.
-- Aktiver Vercel Firewall-ratebegrensning for `/api/duels`, `/api/arena/design`, `/api/benchmarks`, `/api/evolution`, `/api/providers`, `/api/reports/duel` og `/api/reports/benchmark` i en offentlig flerinstans-deploy.
+- Aktiver Vercel Firewall-ratebegrensning for `/api/duels`, `/api/arena/design`, `/api/benchmarks`, `/api/evolution`, `/api/providers`, `/api/reports/duel`, `/api/reports/benchmark` og `/api/reports/evolution` i en offentlig flerinstans-deploy.
 
 Miljøvariabler settes separat for Development, Preview og Production. Preview skal ikke få produksjonsnøkler dersom en smalere nøkkel eller lokale baselines er tilstrekkelig.
 
@@ -43,8 +43,9 @@ Etter preview-deploy:
 4. Last ned PDF og kontroller at filen starter med en lesbar rapportside.
 5. Lagre minst ti agenter, bekreft «Agent N», SOUL.md, filer og minne etter reload, og kjør minst to utslagsrunder med ekte modeller. Kontroller agentselvrefleksjon, hoved-AI-avgjørelse, nye immutable snapshots under stabil Agent N-identitet, SOUL-/taktikkdiff, minneskriv med match-provenance, lineage, retired-status, én sluttmutert agent og holdout-resultat.
 6. Kjør en benchmark-serie (Best av 4) og bekreft at jobben går fra «kølagt» til «fullført», at serien vises i «Etter duellen» med 95 %-intervall og sidebalanse, og at eksport av PDF/HTML/JSON gir en rapport med evaluatorversjon, alle fire kampene og providerproveniens.
-7. Kontroller runtime-loggene for `start`, `done`, status og varighet på API-kall.
-8. Bekreft at en for stor JSON-kropp gir `413`, at gjentatte kall gir `429`, og at eksterne modeller gir `401` uten korrekt Bearer-token.
+7. Kjør et evolusjonsløp og bekreft at eksportknappene gir en rapport med champion-beslutning, holdout-intervall, generasjonstabell og vinnernes `SOUL.md`.
+8. Kontroller runtime-loggene for `start`, `done`, status og varighet på API-kall.
+9. Bekreft at en for stor JSON-kropp gir `413`, at gjentatte kall gir `429`, og at eksterne modeller gir `401` uten korrekt Bearer-token.
 
 ## Observabilitet
 

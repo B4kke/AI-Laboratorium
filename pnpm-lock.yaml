@@ -279,9 +279,16 @@ importers:
       '@ai-lab/events':
         specifier: workspace:*
         version: link:../events
+      '@ai-lab/evolution':
+        specifier: workspace:*
+        version: link:../evolution
       pdf-lib:
         specifier: ^1.17.1
         version: 1.17.1
+    devDependencies:
+      '@ai-lab/agents':
+        specifier: workspace:*
+        version: link:../agents
 
   workers/runner:
     dependencies:

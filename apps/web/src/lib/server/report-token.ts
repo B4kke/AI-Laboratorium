@@ -7,6 +7,7 @@ import {
   type BenchmarkRun,
   type DuelResult,
 } from "@ai-lab/domain";
+import { StoredEvolutionResultSchema, type StoredEvolutionResult } from "@ai-lab/evolution";
 
 import { ApiInputError, ApiUnauthorizedError, ApiUnavailableError } from "./http";
 
@@ -14,8 +15,8 @@ const TOKEN_VERSION = "v1";
 const TOKEN_TTL_SECONDS = 15 * 60;
 const developmentSecret = "ai-laboratorium-kun-for-lokal-utvikling-2026";
 
-/** Rapporter kan skrives for én duell eller for en hel benchmark-serie. */
-export type ReportSubject = BenchmarkRun | DuelResult;
+/** Rapporter kan skrives for én duell, en benchmark-serie eller et evolusjonsløp. */
+export type ReportSubject = BenchmarkRun | DuelResult | StoredEvolutionResult;
 
 type TokenOptions = { nowMs?: number; secret?: string };
 
@@ -38,7 +39,11 @@ function parseSubject(subject: ReportSubject): ReportSubject {
   if (duel.success) return duel.data;
   const benchmark = BenchmarkRunSchema.safeParse(subject);
   if (benchmark.success) return benchmark.data;
-  throw new ApiInputError("Rapportemnet er verken en gyldig duell eller en gyldig benchmark");
+  const evolution = StoredEvolutionResultSchema.safeParse(subject);
+  if (evolution.success) return evolution.data as StoredEvolutionResult;
+  throw new ApiInputError(
+    "Rapportemnet er verken en gyldig duell, benchmark eller evolusjonsrapport",
+  );
 }
 
 function payload(subject: ReportSubject, expiresAt: number): string {

@@ -57,4 +57,43 @@ describe("serverutstedt rapportbevis", () => {
       verifyReportToken(result, token, { nowMs: nowMs + 16 * 60_000, secret }),
     ).toThrow(/utløpt/);
   });
+
+  it("skiller bevis for duell, benchmark og evolusjon", async () => {
+    const { runBenchmark } = await import("@ai-lab/benchmark");
+    const benchmark = await runBenchmark({
+      clock: () => new Date(nowMs),
+      registry: new ProviderRegistry([new MockProvider()]),
+      request: {
+        agentA: {
+          id: "agent_token-a",
+          modelId: "scripted-cooperative",
+          name: "Astra",
+          providerId: "mock",
+          strategy: "cooperative",
+        },
+        agentB: {
+          id: "agent_token-b",
+          modelId: "scripted-opportunist",
+          name: "Nova",
+          providerId: "mock",
+          strategy: "opportunist",
+        },
+        arenaSpec: builtInArenas[0],
+        seed: "rapportbevis-test",
+        trials: 2,
+      },
+      runNonce: "rapportbevis-benchmark",
+    });
+
+    const benchmarkToken = createReportToken(benchmark, { nowMs, secret });
+    expect(() => verifyReportToken(benchmark, benchmarkToken, { nowMs, secret })).not.toThrow();
+    // Et bevis utstedt for benchmarken skal ikke åpne duellrapporten.
+    expect(() => verifyReportToken(result, benchmarkToken, { nowMs, secret })).toThrow(
+      /samsvarer ikke/,
+    );
+    const duelToken = createReportToken(result, { nowMs, secret });
+    expect(() => verifyReportToken(benchmark, duelToken, { nowMs, secret })).toThrow(
+      /samsvarer ikke/,
+    );
+  });
 });

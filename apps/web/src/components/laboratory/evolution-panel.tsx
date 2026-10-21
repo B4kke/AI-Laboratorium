@@ -15,6 +15,7 @@ import {
   Activity,
   ArrowRight,
   Dna,
+  Download,
   FileDiff,
   FlaskConical,
   GitBranch,
@@ -132,6 +133,7 @@ export function EvolutionPanel({
   const [slotOverrides, setSlotOverrides] = useState<SlotOverrideDraft[]>([]);
   const [resolvedAgents, setResolvedAgents] = useState<AgentLibraryResponse["agents"]>([]);
   const [enqueueing, setEnqueueing] = useState(false);
+  const [exporting, setExporting] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [queuedJob, setQueuedJob] = useState<
     EvolutionEnqueueResponse["job"] | EvolutionStatusResponse["job"] | null
@@ -174,6 +176,7 @@ export function EvolutionPanel({
   const job = statusResponse?.job ?? queuedJob;
   const feed: readonly EvolutionFeedItem[] = statusResponse?.feed ?? [];
   const result: StoredEvolutionResult | null = job?.result ?? null;
+  const reportToken = statusResponse?.reportToken ?? null;
   const jobIsRunning = job?.status === "queued" || job?.status === "running";
   const running = enqueueing || jobIsRunning;
   const queryError =
@@ -368,6 +371,33 @@ export function EvolutionPanel({
     setActiveJobId(null);
     localStorage.removeItem(storedEvolutionJobKey);
     setError(null);
+  }
+
+  async function exportReport(format: "html" | "json" | "pdf") {
+    if (result === null || reportToken === null) return;
+    setExporting(format);
+    setError(null);
+    try {
+      const response = await fetch(`/api/reports/evolution?format=${format}`, {
+        body: JSON.stringify({ reportToken, result }),
+        headers: { "Content-Type": "application/json" },
+        method: "POST",
+      });
+      if (!response.ok) {
+        await readApiResponse<never>(response);
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `evolusjonsrapport-${result.run.id}.${format}`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Rapporten kunne ikke eksporteres");
+    } finally {
+      setExporting(null);
+    }
   }
 
   return (
@@ -762,6 +792,22 @@ export function EvolutionPanel({
                 <Badge className="gap-1.5 bg-amber-300/12 text-amber-200">
                   <Trophy /> {bestLibraryAgent === undefined ? result.winner.name : `Agent ${bestLibraryAgent.serialNumber}`}
                 </Badge>
+                {(["pdf", "html", "json"] as const).map((format) => (
+                  <Button
+                    disabled={exporting !== null || reportToken === null}
+                    key={format}
+                    onClick={() => void exportReport(format)}
+                    size="sm"
+                    title={
+                      reportToken === null
+                        ? "Rapportbeviset er ikke tilgjengelig"
+                        : "Last ned rapporten for dette løpet"
+                    }
+                    variant="outline"
+                  >
+                    <Download /> {exporting === format ? "Eksporterer…" : format.toUpperCase()}
+                  </Button>
+                ))}
                 <Button onClick={prepareWinnerForNextRun} type="button" variant="outline">
                   <Dna /> Muter vinneren i nytt løp
                 </Button>

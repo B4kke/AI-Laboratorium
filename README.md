@@ -26,6 +26,7 @@ Prosjektet er en vertikal laboratorieimplementasjon med to eksplisitt adskilte m
 - eliminering til nøyaktig én sluttmutert agent, med provenance, diff, lineage og retirement uten sletting
 - gjentatte sidebyttede trials, fitnessvektor, hall of fame, 95 % Wilson-intervall og forseglede holdouts før champion-promotering
 - nedlastbare rapporter som PDF, HTML og JSON, beskyttet av kortlevde serverbevis
+- egne rapporter for duell, benchmark-serie og evolusjonsløp med evaluatorversjon, usikkerhet, provenance og begrensninger
 - helseendepunkt, strukturerte runtime-logger, Vercel Analytics og Speed Insights
 - strømbegrenset input, kostvektet ratebegrensning og samtidighetsvern på dyre API-er
 - CI med lint, streng TypeScript, automatiserte tester og produksjonsbygg
@@ -130,6 +131,7 @@ pnpm --filter @ai-lab/runner worker
 | `/api/evolution/[jobId]` | `GET` | les køstatus, fremdrift og ferdig resultat |
 | `/api/reports/duel` | `POST` | eksporter PDF, HTML eller JSON |
 | `/api/reports/benchmark` | `POST` | eksporter sammenligningsrapport for en benchmark-serie |
+| `/api/reports/evolution` | `POST` | eksporter rapport for et evolusjonsløp |
 
 Alle skriveendepunkter har inkrementelle bytegrenser, runtime-validering og per-klient/global rategrense mot misbruk. Verken Quick Duel, benchmark eller Evolution har en selvpålagt providerkall-/token-/kostnadsgrense: brukerens valgte arena, runder og populasjon er stoppbetingelsen, mens kall og tokens måles informativt. Benchmark- og Evolution-jobber kjøres i køen, utenfor HTTP-levetiden. Rapporter krever et serverutstedt resultatbevis.
 

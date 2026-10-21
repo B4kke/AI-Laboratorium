@@ -491,6 +491,14 @@ Verify Playground and live duel at narrow viewport, touch behavior and no overfl
 - **API og UI:** `POST /api/evolution` validerer brukerens arena og gir en norsk feilmelding hvis den ikke består valideringen. Evolusjonspanelet får listen over alle arenaer (innebygde + lagrede maler), og «Evolver dette oppsettet» i Playground-en fungerer nå for egne arenaer.
 - **Bevis:** `pnpm verify` grønn (107 vitest-tester), inkludert nye tester for evolusjon i egendefinert arena, avvisning av arena som ikke består semantisk validering, og kontrakttest for «nøyaktig én av arenaId og arenaSpec».
 
+### Implementasjonsbevis per 2026-10-21 — Rapport for evolusjonsløpet
+
+- **Validering:** `StoredEvolutionResultSchema` i `@ai-lab/evolution` gir en runtime-kontrakt for det evolusjonsresultatet som ligger i databasen. Resultatet leses tilbake og valideres i stedet for å støttes bare av TypeScript-typer.
+- **Rapport:** `createEvolutionReportHtml/Json/Pdf` beskriver løpet: eksperiment og commit, champion-beslutning med evaluatorversjon, holdout-vinnrate og intervall, vinnernes `SOUL.md`, generasjonstabell, siste mutasjoner, providerproveniens og en begrensningstekst.
+- **API:** `POST /api/reports/evolution` eksporterer PDF, HTML og JSON. Beviset utstedes på nytt hver gang jobbstatus leses, og et bevis for et duellresultat åpner ikke en evolusjonsrapport (og motsatt).
+- **UI:** Evolusjonspanelet får eksportknapper ved siden av champion-merket når et løp er fullført.
+- **Bevis:** `pnpm verify` grønn (110 vitest-tester) og `pnpm test:e2e` grønn for desktop og mobil.
+
 ## Do not start yet
 
 Until the P1 loop works, avoid:
