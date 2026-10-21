@@ -466,6 +466,14 @@ Verify Playground and live duel at narrow viewport, touch behavior and no overfl
 - **OpenCode Zen Muse Spark Free:** `muse-spark-1.3-contributor-free` (med/uten `opencode/`-prefiks) klassifiseres som `confirmed-free` med `endpointFamily: responses`, `supportsStructuredOutput/tools: true`. Adapteren ruter Muse automatisk til `/responses` (`store: false`, `max_output_tokens`, `text.format: json_object` for beslutninger) siden chat-completions gir HTTP 500 for disse. `input_tokens`/`output_tokens`/`total_tokens`, `finishReason` (`completed`→`stop`, `incomplete`→`length`) og `requestCount` normaliseres til samme kontrakt som chat. Zen Nemotron Free (`nemotron-3.5-lightning-free`) forblir på chat-completions.
 - **Tester:** `packages/providers/src/responses.test.ts` (8 tester) + `providers.test.ts` (17 tester) = 89 tester grønne totalt. `pnpm verify` + `audit` rene, live NIM-smoke via `createNvidiaNimProvider` grønn. Zen Muse live-smoke krever `OPENCODE_ZEN_API_KEY` (ikke konfigurert i dette miljøet) og er dekket med mockete Responses-tester.
 
+### Implementasjonsbevis per 2026-10-21 — Duel-eskalering, arena-maler og mobilverifisering
+
+- **Duel-eskalering (TASK-014):** etter hver duell kan brukeren kjøre med ny startverdi, bytte sider, kjøre en Best-of-N-serie med automatisk sidebytte, sammenligne fullførte dueller, lagre arenaen som versjonert mal og sende oppsettet videre til evolusjon. Serien beregnes i `@ai-lab/evaluation` (`evaluateBenchmark`) og rapporterer seiersrate med 95 % Wilson-intervall, snittmargin, sidebalanse og antall uavgjort.
+- **Arena-maler:** `GET/POST /api/arena/templates` lagrer `ArenaSpec`, opprinnelig prompt, designer-modell/provider, kilde (`local-safe-designer`, `manual`, `model`) og valideringsversjon i `arena_templates`. Malene lastes tilbake i arena-velgeren og kan kjøres direkte fordi duell-endepunktet aksepterer hele spec-en, ikke bare innebygde arena-ID-er.
+- **Forhåndsvisning:** genererte arenaer vises i en egen `ArenaDraftPreview` med regler, roller, handlinger, budsjett, poengmatrise og lint-advarsler før de tas i bruk. Brukeren kan forkaste forslaget uten å endre noe.
+- **Mobilverifisering (TASK-015):** `e2e/mobile.spec.ts` kjøres på Playwright-prosjektet `mobile-chrome` (Pixel 5) og sjekker designer → forhåndsvisning → duell → «etter duellen»-panel uten horisontal overløp, synlige feilmeldinger eller konsollfeil.
+- **Bevis:** `pnpm verify` grønn (93 vitest-tester), `pnpm test:e2e` grønn for både `chromium` og `mobile-chrome` (3 tester, 1 forventet skip). Benchmark-serien kjøres fortsatt i nettleseren og er derfor **ikke** et persistert laboratorieartefakt; neste milepæl er å gjøre serien til en lagret, signert og rapporterbar jobb.
+
 ## Do not start yet
 
 Until the P1 loop works, avoid:

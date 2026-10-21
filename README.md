@@ -9,6 +9,8 @@ Prosjektet er en vertikal laboratorieimplementasjon med to eksplisitt adskilte m
 - norsk, mobiltilpasset laboratorium for hurtigduell
 - sju innebygde arenaer: fangens dilemma, ressursforhandling, auksjon, tillit, bløff, overlevelse og koordinering
 - sikker Arenadesigner fra norsk fritekst, med lokal mal eller valgfri språkmodell
+- lesbar forhåndsvisning av generert arena (regler, poengmatrise, budsjett, roller) før den tas i bruk
+- versjonerte arena-maler i PostgreSQL med designer-proveniens og valideringsversjon
 - streng og versjonert `ArenaSpec` uten modellgenerert kode
 - append-only hendelseslogg, deterministisk replay og stabilt fingeravtrykk
 - strukturert decision trace med handling, observasjon, mål, kort begrunnelse og sikkerhet – aldri skjult tankerekke
@@ -16,6 +18,7 @@ Prosjektet er en vertikal laboratorieimplementasjon med to eksplisitt adskilte m
 - eksplisitt «kun gratis»-policy med dynamisk modelloppdagelse
 - persistent agentbibliotek med direkte «Agent N»-oppslag som binder modell, immutable snapshot, `SOUL.md`, virtuelle filer og versjonert minne
 - ekte agent-til-agent-dialog: hver replikk vises ordrett og føres inn i neste modellkall sammen med SOUL, minne og filer
+- duel-eskalering: ny startverdi, sidebytte, Best-of-N-serie med 95 % Wilson-intervall, sammenligning av dueller og lagring som mal
 - købasert utslagsevolusjon med 1–100 valgte runder, 10–100 agenter, sentral providerkonfigurasjon og valgfri modell/lagret agent per plass
 - totrinns mutasjon der hver overlevende modell først foreslår egen `SOUL.md`/minne/taktikk, før en valgt hoved-AI validerer og avgjør neste immutable snapshot
 - eliminering til nøyaktig én sluttmutert agent, med provenance, diff, lineage og retirement uten sletting
@@ -24,6 +27,7 @@ Prosjektet er en vertikal laboratorieimplementasjon med to eksplisitt adskilte m
 - helseendepunkt, strukturerte runtime-logger, Vercel Analytics og Speed Insights
 - strømbegrenset input, kostvektet ratebegrensning og samtidighetsvern på dyre API-er
 - CI med lint, streng TypeScript, automatiserte tester og produksjonsbygg
+- Playwright-tester for desktop og mobil (Pixel 5) uten horisontal overløp
 - selvstendig Docker-image for Render eller annen containerplattform
 
 ## Kom i gang
@@ -115,6 +119,7 @@ pnpm --filter @ai-lab/runner worker
 | `/api/agents` | `GET`, `POST` | list, slå opp `?serialNumber=382`, eller opprett persistente agenter |
 | `/api/agents/[agentId]` | `GET` | hent nåværende/valgt snapshot, komplett versjonshistorikk og lineage med SOUL/minne/filer |
 | `/api/arena/design` | `POST` | lag og valider en arena fra norsk fritekst |
+| `/api/arena/templates` | `GET`, `POST` | list eller lag versjonerte arena-maler |
 | `/api/duels` | `POST` | kjør en seedet Quick Duel |
 | `/api/evolution` | `POST` | valider og kølegg et persistent evolusjonsløp |
 | `/api/evolution/[jobId]` | `GET` | les køstatus, fremdrift og ferdig resultat |
