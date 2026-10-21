@@ -21,6 +21,7 @@ Prosjektet er en vertikal laboratorieimplementasjon med to eksplisitt adskilte m
 - duel-eskalering: ny startverdi, sidebytte, Best-of-N-serie med 95 % Wilson-intervall, sammenligning av dueller og lagring som mal
 - benchmark-serie som kølagt laboratorieartefakt: seedede kamper med automatisk sidebytte, persistens, evaluatorversjon og signert sammenligningsrapport i PDF, HTML og JSON
 - købasert utslagsevolusjon med 1–100 valgte runder, 10–100 agenter, sentral providerkonfigurasjon og valgfri modell/lagret agent per plass
+- evolusjon kjører i både innebygde arenaer og brukerens egne arenaer (lagrede maler og modellgenererte arenaer)
 - totrinns mutasjon der hver overlevende modell først foreslår egen `SOUL.md`/minne/taktikk, før en valgt hoved-AI validerer og avgjør neste immutable snapshot
 - eliminering til nøyaktig én sluttmutert agent, med provenance, diff, lineage og retirement uten sletting
 - gjentatte sidebyttede trials, fitnessvektor, hall of fame, 95 % Wilson-intervall og forseglede holdouts før champion-promotering

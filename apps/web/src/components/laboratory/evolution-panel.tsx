@@ -1,5 +1,6 @@
 "use client";
 
+import { getBuiltInArena } from "@ai-lab/arena";
 import type { ArenaSpec } from "@ai-lab/domain";
 import {
   estimateProviderCalls,
@@ -292,7 +293,11 @@ export function EvolutionPanel({
       return;
     }
     const request: EvolutionRequest = {
-      arenaId,
+      // Innebygde arenaer sendes med ID slik at katalogversjonen er kanonisk.
+      // Brukerens egne arenaer sendes som hel spec og valideres semantisk.
+      ...(getBuiltInArena(arenaId) === undefined
+        ? { arenaSpec: arena }
+        : { arenaId }),
       concurrency,
       defaultModel: {
         modelId: defaultModel.modelId,

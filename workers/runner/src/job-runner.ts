@@ -17,6 +17,7 @@ import {
 import {
   compactEvolutionResult,
   EvolutionRequestSchema,
+  resolveEvolutionArena,
   runEvolution,
   EvolutionMutationSchema,
   type EvolutionRequest,
@@ -257,8 +258,9 @@ export function createJobRunner(options: JobRunnerOptions): JobRunner {
       : 2;
     const controller = new AbortController();
     activeRunController = controller;
+    const arena = resolveEvolutionArena(request);
     const result = await runEvolution({
-      arenaId: request.arenaId,
+      arenaSpec: arena,
       codeCommit,
       concurrency: Math.min(request.concurrency, workerConcurrency),
       generationCount: request.generationCount,

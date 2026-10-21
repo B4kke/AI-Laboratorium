@@ -10,7 +10,7 @@ import {
   type MutationOperator,
   type MutationProposal,
 } from "@ai-lab/agents";
-import { getBuiltInArena, runDuel } from "@ai-lab/arena";
+import { getBuiltInArena, runDuel, assertValidArenaSpec } from "@ai-lab/arena";
 import {
   AgentSnapshotSchema,
   DuelResultSchema,
@@ -23,6 +23,7 @@ import {
   createDeterministicId,
   type AgentFilePath,
   type AgentSnapshot,
+  type ArenaSpec,
   type DuelResult,
   type EntityId,
   type EventEnvelope,
@@ -150,7 +151,8 @@ export type EvolutionResumeStore = {
 };
 
 export type EvolutionInput = {
-  arenaId: string;
+  arenaId?: string | undefined;
+  arenaSpec?: ArenaSpec | undefined;
   clock?: () => Date;
   codeCommit?: string;
   concurrency?: number;
@@ -521,7 +523,7 @@ async function runStoredDuel(input: {
 }
 
 async function evaluateCandidate(input: {
-  arenaVersion: string;
+  arena: ArenaSpec;
   candidate: AgentSnapshot;
   candidateIndex: number;
   evolution: EvolutionInput;
@@ -566,7 +568,7 @@ async function evaluateCandidate(input: {
       request: {
         agentA: agentConfigurationFromSnapshot(input.candidate),
         agentB: agentConfigurationFromSnapshot(opponent),
-        arenaId: input.evolution.arenaId,
+        arenaSpec: input.arena,
         seed: trialSeed,
         swapSides,
       },
@@ -593,7 +595,7 @@ async function evaluateCandidate(input: {
     genome: input.candidate.genome,
     losses,
     provenance: {
-      arenaVersion: input.arenaVersion,
+      arenaVersion: input.arena.version,
       evaluatorVersion: "fitness-vector-v1",
       genomeId: input.candidate.genome.id,
       modelId: input.candidate.modelId,
@@ -840,7 +842,7 @@ async function evaluateHoldout(input: {
   evolution: EvolutionInput;
   incumbent: AgentSnapshot;
   runId: EntityId;
-  arenaVersion: string;
+  arena: ArenaSpec;
 }): Promise<ChampionDecision> {
   let wins = 0;
   let totalMargin = 0;
@@ -867,7 +869,7 @@ async function evaluateHoldout(input: {
       request: {
         agentA: agentConfigurationFromSnapshot(input.challenger),
         agentB: agentConfigurationFromSnapshot(input.incumbent),
-        arenaId: input.evolution.arenaId,
+        arenaSpec: input.arena,
         seed: trialSeed,
         swapSides,
       },
@@ -884,7 +886,7 @@ async function evaluateHoldout(input: {
   if (averageMargin <= 0) reasons.push("Holdout-marginen er ikke positiv.");
   if (interval.lower <= 0.5) reasons.push("95 %-intervallets nedre grense er ikke over 50 %.");
   return {
-    arenaVersion: input.arenaVersion,
+    arenaVersion: input.arena.version,
     challengerSnapshotId: input.challenger.id,
     holdoutAverageMargin: Number(averageMargin.toFixed(4)),
     holdoutSampleCount: input.evolution.holdoutTrials,
@@ -898,10 +900,23 @@ async function evaluateHoldout(input: {
   };
 }
 
+/**
+ * Løser arenaen for evolusjonen. Innnebygde arenaer hentes fra katalogen,
+ * mens brukerens egne arenaer (lagrede maler eller modellgenererte arenaer)
+ * sendes inn som hel `ArenaSpec` og valideres semantisk før kjøring.
+ */
+export function resolveEvolutionArena(input: {
+  arenaId?: string | undefined;
+  arenaSpec?: ArenaSpec | undefined;
+}): ArenaSpec {
+  if (input.arenaSpec !== undefined) return assertValidArenaSpec(input.arenaSpec);
+  const arena = input.arenaId === undefined ? undefined : getBuiltInArena(input.arenaId);
+  if (arena === undefined) throw new Error(`Ukjent evolusjonsarena: ${input.arenaId ?? "ingen"}`);
+  return arena;
+}
+
 function validateInput(input: EvolutionInput): void {
-  if (getBuiltInArena(input.arenaId) === undefined) {
-    throw new Error(`Ukjent evolusjonsarena: ${input.arenaId}`);
-  }
+  resolveEvolutionArena(input);
   assertIntegerRange(input.generationCount, 1, 100, "Antall evolusjonsrunder");
   assertIntegerRange(input.population.length, 2, 100, "Populasjonen");
   assertIntegerRange(input.trialsPerCandidate, 2, 20, "Antall forsøk per kandidat");
@@ -929,8 +944,7 @@ function validateInput(input: EvolutionInput): void {
 export async function runEvolution(input: EvolutionInput): Promise<EvolutionResult> {
   validateInput(input);
   throwIfAborted(input.signal);
-  const arena = getBuiltInArena(input.arenaId);
-  if (arena === undefined) throw new Error(`Ukjent evolusjonsarena: ${input.arenaId}`);
+  const arena = resolveEvolutionArena(input);
   const concurrency = input.concurrency ?? 2;
   const now = input.clock ?? (() => new Date());
   const initialPopulationSize = input.population.length;
@@ -947,7 +961,8 @@ export async function runEvolution(input: EvolutionInput): Promise<EvolutionResu
     "experiment",
     compactHash(
       JSON.stringify({
-        arenaId: input.arenaId,
+        arenaId: arena.id,
+        arenaVersion: arena.version,
         generationCount: input.generationCount,
         holdoutTrials: input.holdoutTrials,
         mutationModel: input.mutationModel,
@@ -1044,7 +1059,7 @@ export async function runEvolution(input: EvolutionInput): Promise<EvolutionResu
     });
     const candidates = await mapConcurrent(population, concurrency, async (candidate, index) => {
       const evaluated = await evaluateCandidate({
-        arenaVersion: arena.version,
+        arena,
         candidate,
         candidateIndex: index,
         evolution: executionInput,
@@ -1164,7 +1179,7 @@ export async function runEvolution(input: EvolutionInput): Promise<EvolutionResu
     totalWork,
   });
   const championDecision = await evaluateHoldout({
-    arenaVersion: arena.version,
+    arena,
     challenger: winner,
     evolution: executionInput,
     incumbent,

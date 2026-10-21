@@ -827,12 +827,6 @@ export function Playground({ initialArenas }: PlaygroundProps) {
 
   function evolveThisSetup() {
     if (arena === undefined) return;
-    if (!initialArenas.some(({ id }) => id === arena.id)) {
-      setError(
-        "Evolusjon støtter foreløpig bare de innebygde arenaene. Lagre malen og velg en innebygd arena for å evolverere oppsettet.",
-      );
-      return;
-    }
     setEvolutionPreset({
       arenaId: arena.id,
       ...(agentA.providerId === "mock"
@@ -926,7 +920,7 @@ export function Playground({ initialArenas }: PlaygroundProps) {
         {mode === "evolution" ? (
           <EvolutionPanel
             accessToken={connectedAccessToken}
-            arenas={initialArenas}
+            arenas={availableArenas}
             onAgentsChanged={refreshAgentLibrary}
             preset={evolutionPreset}
             providers={providers}

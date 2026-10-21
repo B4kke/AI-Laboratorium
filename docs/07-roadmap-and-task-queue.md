@@ -484,6 +484,13 @@ Verify Playground and live duel at narrow viewport, touch behavior and no overfl
 - **API og UI:** `POST /api/benchmarks` kølegger serien, `GET /api/benchmarks/[jobId]` gir status og fremdrift, og Playground-panelet «Etter duellen» viser serverens beregnede resultat med eksportknapper. Serien krever PostgreSQL og en kjørende worker; uten dem er knappen låst med en forklaring.
 - **Bevis:** `pnpm verify` grønn (104 vitest-tester), inkludert `workers/runner/src/job-runner.test.ts` som kølegger en serie, kjører den gjennom workeren og kontrollerer at jobben fullføres, at `benchmark_runs` er skrevet og at en ugyldig jobb markeres som feilet.
 
+### Implementasjonsbevis per 2026-10-21 — Evolusjon i brukerens egne arenaer
+
+- **Kontrakten:** `EvolutionRequest` godtar nå nøyaktig én av `arenaId` (innebygd katalog) og `arenaSpec` (brukerens egen arena). `resolveEvolutionArena()` i `@ai-lab/evolution` løser arenaen og kjører semantisk validering (`assertValidArenaSpec`) før evolusjonen starter.
+- **Motoren:** alle dueller i evolusjonen sendes med den oppgitte spec-en, slik at innebygde og egne arenaer følger samme sti. Eksperiment-ID inkluderer nå både arena-ID og arena-versjon, og proveniensen i fitness- og holdout-resultatene peker på riktig arenaversjon.
+- **API og UI:** `POST /api/evolution` validerer brukerens arena og gir en norsk feilmelding hvis den ikke består valideringen. Evolusjonspanelet får listen over alle arenaer (innebygde + lagrede maler), og «Evolver dette oppsettet» i Playground-en fungerer nå for egne arenaer.
+- **Bevis:** `pnpm verify` grønn (107 vitest-tester), inkludert nye tester for evolusjon i egendefinert arena, avvisning av arena som ikke består semantisk validering, og kontrakttest for «nøyaktig én av arenaId og arenaSpec».
+
 ## Do not start yet
 
 Until the P1 loop works, avoid:

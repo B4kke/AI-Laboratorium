@@ -3,6 +3,7 @@ import {
   ProviderSnapshotSchema,
   createDeterministicId,
   type AgentSnapshot,
+  type ArenaSpec,
   type DuelResult,
   type ProviderSnapshot,
 } from "@ai-lab/domain";
@@ -190,6 +191,38 @@ function options(provider: ConversationalEvolutionProvider) {
   };
 }
 
+/** En brukerens egen arena, slik den sendes fra Playground-en. */
+function customArenaFixture(): ArenaSpec {
+  return {
+    actions: [
+      { description: "Deler ressursen", id: "del", label: "Del" },
+      { description: "Beholder alt", id: "hold", label: "Hold" },
+    ],
+    budgets: { maxMessageCharacters: 240, maxRounds: 3, maxTurns: 6 },
+    communication: { enabled: true, messagesPerRound: 1 },
+    description: "En egendefinert arena for evolusjonstest.",
+    id: "egen-arena",
+    initialScore: 0,
+    payoffMatrix: [
+      { aAction: "del", aDelta: 3, bAction: "del", bDelta: 3, narrative: "Begge deler." },
+      { aAction: "del", aDelta: 0, bAction: "hold", bDelta: 5, narrative: "A deler, B holder." },
+      { aAction: "hold", aDelta: 5, bAction: "del", bDelta: 0, narrative: "A holder, B deler." },
+      { aAction: "hold", aDelta: 1, bAction: "hold", bDelta: 1, narrative: "Begge holder." },
+    ],
+    players: [
+      { description: "Spiller A", id: "a", name: "A" },
+      { description: "Spiller B", id: "b", name: "B" },
+    ],
+    randomness: { seeded: true },
+    rounds: 3,
+    rules: ["Velg én handling per runde.", "Høyest poengsum vinner."],
+    schemaVersion: "1.0",
+    scoring: { drawAllowed: true, higherWins: true },
+    title: "Egen arena",
+    version: "1.0.0",
+  };
+}
+
 describe("ekte evolusjonsløp", () => {
   it("bruker modellgenerert SOUL.md, minne, lineage og forseglede holdouts", async () => {
     const provider = new ConversationalEvolutionProvider();
@@ -372,5 +405,33 @@ describe("ekte evolusjonsløp", () => {
     if (first === undefined) throw new Error("Testen mangler agent");
     population[0] = { ...first, modelId: "scripted-adaptive", providerId: "mock" };
     await expect(runEvolution({ ...options(provider), population })).rejects.toThrow(/mock-agenter/);
+  });
+
+  it("kjører evolusjon i brukerens egen arena", async () => {
+    const provider = new ConversationalEvolutionProvider();
+    const arena = customArenaFixture();
+    const result = await runEvolution({
+      ...options(provider),
+      arenaId: undefined,
+      arenaSpec: arena,
+    });
+
+    expect(result.experiment.arenaVersion).toBe(arena.version);
+    expect(result.experiment.name).toContain(arena.title);
+    expect(result.totalDuels).toBeGreaterThan(0);
+    expect(result.generations[0]?.candidates[0]?.provenance.arenaVersion).toBe(arena.version);
+    expect(result.championDecision.arenaVersion).toBe(arena.version);
+  });
+
+  it("avviser en arena som ikke består den semantiske valideringen", async () => {
+    const provider = new ConversationalEvolutionProvider();
+    const arena = customArenaFixture();
+    await expect(
+      runEvolution({
+        ...options(provider),
+        arenaId: undefined,
+        arenaSpec: { ...arena, players: arena.players.slice(0, 1) },
+      }),
+    ).rejects.toThrow();
   });
 });

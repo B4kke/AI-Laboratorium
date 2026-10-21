@@ -1,4 +1,4 @@
-import { EntityIdSchema } from "@ai-lab/domain";
+import { ArenaSpecSchema, EntityIdSchema } from "@ai-lab/domain";
 import { z } from "zod";
 
 export const RemoteModelSelectionSchema = z
@@ -35,7 +35,8 @@ export const PopulationSlotOverrideSchema = z
 
 export const EvolutionRequestSchema = z
   .object({
-    arenaId: z.string().trim().min(1).max(64),
+    arenaId: z.string().trim().min(1).max(64).optional(),
+    arenaSpec: ArenaSpecSchema.optional(),
     concurrency: z.number().int().min(1).max(8).default(2),
     defaultModel: RemoteModelSelectionSchema,
     generationCount: z.number().int().min(1).max(100),
@@ -48,6 +49,13 @@ export const EvolutionRequestSchema = z
   })
   .strict()
   .superRefine((request, context) => {
+    if ((request.arenaId === undefined) === (request.arenaSpec === undefined)) {
+      context.addIssue({
+        code: "custom",
+        message: "Oppgi nøyaktig én av arenaId og arenaSpec",
+        path: ["arenaId"],
+      });
+    }
     const seen = new Set<number>();
     for (const [position, override] of request.slotOverrides.entries()) {
       if (override.index >= request.populationSize) {

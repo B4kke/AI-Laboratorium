@@ -1,4 +1,5 @@
 import fc from "fast-check";
+import type { ArenaSpec } from "@ai-lab/domain";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -19,6 +20,37 @@ const baseRequest = {
   seed: "hundre-agenter",
   trialsPerCandidate: 2,
 };
+
+function arenaSpecFixture(): ArenaSpec {
+  return {
+    actions: [
+      { description: "Deler ressursen", id: "del", label: "Del" },
+      { description: "Beholder alt", id: "hold", label: "Hold" },
+    ],
+    budgets: { maxMessageCharacters: 240, maxRounds: 3, maxTurns: 6 },
+    communication: { enabled: true, messagesPerRound: 1 },
+    description: "En egendefinert arena.",
+    id: "egen-arena",
+    initialScore: 0,
+    payoffMatrix: [
+      { aAction: "del", aDelta: 3, bAction: "del", bDelta: 3, narrative: "Begge deler." },
+      { aAction: "del", aDelta: 0, bAction: "hold", bDelta: 5, narrative: "A deler, B holder." },
+      { aAction: "hold", aDelta: 5, bAction: "del", bDelta: 0, narrative: "A holder, B deler." },
+      { aAction: "hold", aDelta: 1, bAction: "hold", bDelta: 1, narrative: "Begge holder." },
+    ],
+    players: [
+      { description: "Spiller A", id: "a", name: "A" },
+      { description: "Spiller B", id: "b", name: "B" },
+    ],
+    randomness: { seeded: true },
+    rounds: 3,
+    rules: ["Velg én handling per runde.", "Høyest poengsum vinner."],
+    schemaVersion: "1.0",
+    scoring: { drawAllowed: true, higherWins: true },
+    title: "Egen arena",
+    version: "1.0.0",
+  };
+}
 
 describe("evolusjonskonfigurasjon", () => {
   it("støtter hundre ulike modelloverstyringer uten dupliserte API-nøkler", () => {
@@ -95,5 +127,20 @@ describe("evolusjonskonfigurasjon", () => {
   it("krever sidebyttede evalueringspar", () => {
     expect(() => EvolutionRequestSchema.parse({ ...baseRequest, trialsPerCandidate: 3 })).toThrow();
     expect(() => EvolutionRequestSchema.parse({ ...baseRequest, holdoutTrials: 5 })).toThrow();
+  });
+
+  it("krever nøyaktig én av innebygd arena-ID og egen arena-spec", () => {
+    expect(() =>
+      EvolutionRequestSchema.parse({ ...baseRequest, arenaId: undefined }),
+    ).toThrow();
+    expect(() =>
+      EvolutionRequestSchema.parse({ ...baseRequest, arenaSpec: arenaSpecFixture() }),
+    ).toThrow();
+    const parsed = EvolutionRequestSchema.parse({
+      ...baseRequest,
+      arenaId: undefined,
+      arenaSpec: arenaSpecFixture(),
+    });
+    expect(parsed.arenaSpec?.id).toBe("egen-arena");
   });
 });

@@ -1,4 +1,5 @@
-import { getBuiltInArena } from "@ai-lab/arena";
+import { assertValidArenaSpec, getBuiltInArena } from "@ai-lab/arena";
+import type { ArenaSpec } from "@ai-lab/domain";
 import { EvolutionRequestSchema, estimateProviderCalls } from "@ai-lab/evolution";
 
 import { getLaboratoryRepository } from "@/lib/server/database";
@@ -14,6 +15,28 @@ import {
 } from "@/lib/server/provider-access";
 
 export const dynamic = "force-dynamic";
+
+/**
+ * Løser arenaen for evolusjonen. Innebygde arenaer hentes fra katalogen,
+ * mens brukerens egne arenaer valideres semantisk før de godtas.
+ */
+function resolveArena(input: {
+  arenaId?: string | undefined;
+  arenaSpec?: ArenaSpec | undefined;
+}): ArenaSpec {
+  if (input.arenaSpec !== undefined) {
+    try {
+      return assertValidArenaSpec(input.arenaSpec);
+    } catch (error) {
+      throw new ApiInputError(
+        error instanceof Error ? error.message : "Arenaen er ikke gyldig for evolusjon",
+      );
+    }
+  }
+  const arena = input.arenaId === undefined ? undefined : getBuiltInArena(input.arenaId);
+  if (arena === undefined) throw new ApiInputError("Ukjent innebygd arena");
+  return arena;
+}
 
 export function GET(request: Request) {
   return handleApiRequest(request, "/api/evolution", async () => {
@@ -40,8 +63,7 @@ export function POST(request: Request) {
     });
     assertLaboratoryAccess(request);
     const input = EvolutionRequestSchema.parse(await readJsonBody(request, 128_000));
-    const arena = getBuiltInArena(input.arenaId);
-    if (arena === undefined) throw new ApiInputError("Ukjent innebygd arena");
+    const arena = resolveArena(input);
     const repository = await getLaboratoryRepository();
     const providers = new Set<"nvidia-nim" | "opencode-zen">([
       input.defaultModel.providerId,
