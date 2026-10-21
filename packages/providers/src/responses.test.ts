@@ -24,7 +24,7 @@ function responsesBody(text: string, model: string) {
     object: "response",
     output: [
       {
-        content: [{ text, type: "output_text" }],
+        content: [{ annotations: [], text, type: "output_text" }],
         id: "msg_1",
         role: "assistant",
         status: "completed",
@@ -82,6 +82,14 @@ describe("capabilities", () => {
       normalizeModelIdForComparison("opencode/Muse-Spark-1.3-Contributor-Free"),
     ).toBe(normalizeModelIdForComparison("muse-spark-1.3-contributor-free"));
   });
+
+  it("bruker provider-bevisst endpoint-familie", () => {
+    expect(inferModelCapabilities("gpt-5.4", "opencode-zen").endpointFamily).toBe("responses");
+    expect(inferModelCapabilities("grok-4.1", "opencode-zen").endpointFamily).toBe("responses");
+    expect(inferModelCapabilities("openai/gpt-oss-120b", "nvidia-nim").endpointFamily).toBe(
+      "chat-completions",
+    );
+  });
 });
 
 describe("zen responses", () => {
@@ -92,12 +100,24 @@ describe("zen responses", () => {
           { id: "muse-spark-1.3-contributor-free" },
           { id: "muse-spark-1.3" },
           { id: "nemotron-3.5-lightning-free" },
+          { id: "big-pickle" },
+          { id: "jev-1.13-free" },
+          { id: "text-embedding-3-large" },
         ],
         object: "list",
       }),
     );
     const provider = createOpenCodeZenProvider({ fetcher });
     const models = await provider.listModels();
+    expect(fetcher).toHaveBeenCalledWith(
+      "https://opencode.ai/inference/v1/models",
+      expect.anything(),
+    );
+    expect(models.map(({ id }) => id)).not.toContain("jev-1.13-free");
+    expect(models.map(({ id }) => id)).not.toContain("text-embedding-3-large");
+    expect(models.find(({ id }) => id === "big-pickle")?.freeClassification).toBe(
+      "confirmed-free",
+    );
     const museFree = models.find(({ id }) => id === "muse-spark-1.3-contributor-free");
     expect(museFree).toMatchObject({
       endpointFamily: "responses",

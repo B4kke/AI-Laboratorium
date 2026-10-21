@@ -58,10 +58,19 @@ type SlotOverrideDraft = {
   modelKey: string;
 };
 
+export type EvolutionPreset = {
+  arenaId: string;
+  modelId?: string;
+  nonce: number;
+  providerId?: RemoteProviderId;
+  seed: string;
+};
+
 type EvolutionPanelProps = {
   accessToken: string;
   arenas: readonly ArenaSpec[];
   onAgentsChanged: () => Promise<void>;
+  preset?: EvolutionPreset | null;
   providers: readonly ProviderCatalogEntry[];
   savedAgents: AgentLibraryResponse["agents"];
 };
@@ -98,18 +107,27 @@ export function EvolutionPanel({
   accessToken,
   arenas,
   onAgentsChanged,
+  preset = null,
   providers,
   savedAgents,
 }: EvolutionPanelProps) {
-  const [arenaId, setArenaId] = useState(arenas[0]?.id ?? "fangens-dilemma");
-  const [seed, setSeed] = useState("evolusjon-2026");
+  const presetArenaId =
+    preset !== null && arenas.some(({ id }) => id === preset.arenaId)
+      ? preset.arenaId
+      : (arenas[0]?.id ?? "fangens-dilemma");
+  const presetModelKey =
+    preset?.modelId !== undefined && preset.providerId !== undefined
+      ? modelKey(preset.providerId, preset.modelId)
+      : "";
+  const [arenaId, setArenaId] = useState(presetArenaId);
+  const [seed, setSeed] = useState(preset?.seed ?? "evolusjon-2026");
   const [generationCount, setGenerationCount] = useState(10);
   const [populationSize, setPopulationSize] = useState(10);
   const [trialsPerCandidate, setTrialsPerCandidate] = useState(2);
   const [holdoutTrials, setHoldoutTrials] = useState(6);
   const [concurrency, setConcurrency] = useState(2);
-  const [defaultModelKey, setDefaultModelKey] = useState("");
-  const [mutationModelKey, setMutationModelKey] = useState("");
+  const [defaultModelKey, setDefaultModelKey] = useState(presetModelKey);
+  const [mutationModelKey, setMutationModelKey] = useState(presetModelKey);
   const [slotOverrides, setSlotOverrides] = useState<SlotOverrideDraft[]>([]);
   const [resolvedAgents, setResolvedAgents] = useState<AgentLibraryResponse["agents"]>([]);
   const [enqueueing, setEnqueueing] = useState(false);
@@ -192,6 +210,7 @@ export function EvolutionPanel({
     () => new Map(remoteModels.map((model) => [model.key, model])),
     [remoteModels],
   );
+
   const allSavedAgents = useMemo(() => {
     const byId = new Map(
       [...resolvedAgents, ...savedAgents].map((agent) => [agent.agentId, agent]),
@@ -640,7 +659,11 @@ export function EvolutionPanel({
 
       <main className="laboratory-grid min-h-[680px] rounded-2xl border border-white/8 bg-[#0d111b]/88 p-5 sm:p-7">
         {visibleError !== null ? (
-          <div role="alert" className="mb-5 rounded-xl border border-red-300/15 bg-red-400/[0.06] p-4 text-sm text-red-100">
+          <div
+            aria-label="Feilmelding"
+            className="mb-5 rounded-xl border border-red-300/15 bg-red-400/[0.06] p-4 text-sm text-red-100"
+            role="alert"
+          >
             {visibleError}
           </div>
         ) : null}

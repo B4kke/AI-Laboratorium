@@ -1,3 +1,4 @@
+import { isNonChatModel } from "./capabilities";
 import { OpenAICompatibleProvider } from "./openai-compatible";
 
 export type NvidiaNimProviderOptions = {
@@ -24,7 +25,9 @@ const deprecatedModelFamilies = /deepseek|qwen/i;
 
 export function createNvidiaNimProvider(options: NvidiaNimProviderOptions = {}) {
   const modelFilter =
-    options.modelFilter ?? ((modelId: string) => !deprecatedModelFamilies.test(modelId));
+    options.modelFilter ??
+    ((modelId: string) =>
+      !deprecatedModelFamilies.test(modelId) && !isNonChatModel(modelId));
   return new OpenAICompatibleProvider({
     baseUrl: "https://integrate.api.nvidia.com/v1",
     id: "nvidia-nim",

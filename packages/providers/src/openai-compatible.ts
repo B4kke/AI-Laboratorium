@@ -6,13 +6,13 @@ import {
   createOpenAICompatible,
   type OpenAICompatibleProvider as AiSdkOpenAICompatibleProvider,
 } from "@ai-sdk/openai-compatible";
+import { createOpenAI, type OpenAIProvider as AiSdkOpenAIProvider } from "@ai-sdk/openai";
 import { APICallError, generateText as generateSdkText } from "ai";
 import { z } from "zod";
 
 import { ProviderError } from "./errors";
 import {
   inferModelCapabilities,
-  isResponsesOnlyModel,
   normalizeModelIdForComparison,
   stripProviderPrefix,
 } from "./capabilities";
@@ -41,26 +41,6 @@ const ModelsResponseSchema = z
           .passthrough(),
       )
       .max(1_000),
-  })
-  .passthrough();
-
-const ResponsesUsageSchema = z
-  .object({
-    input_tokens: z.number().int().nonnegative().optional(),
-    output_tokens: z.number().int().nonnegative().optional(),
-    total_tokens: z.number().int().nonnegative().optional(),
-  })
-  .passthrough();
-
-const ResponsesResponseSchema = z
-  .object({
-    id: z.string().optional(),
-    model: z.string().optional(),
-    object: z.string().optional(),
-    output: z.array(z.unknown()).optional(),
-    output_text: z.string().optional(),
-    status: z.string().optional(),
-    usage: ResponsesUsageSchema.optional(),
   })
   .passthrough();
 
@@ -219,6 +199,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
   readonly #baseUrl: string;
   readonly #origin: string;
   readonly #sdkProvider: AiSdkOpenAICompatibleProvider<string, string, string, string>;
+  readonly #responsesSdkProvider: AiSdkOpenAIProvider;
   readonly #confirmedFreeModelIds: ReadonlySet<string>;
   readonly #fetcher: typeof fetch;
   readonly #modelClassifier: ((id: string) => FreeClassification) | undefined;
@@ -255,6 +236,14 @@ export class OpenAICompatibleProvider implements ModelProvider {
       name: this.id,
       supportsStructuredOutputs: false,
     });
+    // OpenCode Console/Responses-modeller (GPT, Grok, Muse) skal bruke den
+    // offisielle OpenAI-provideren, ikke en håndrullet /responses-parser.
+    this.#responsesSdkProvider = createOpenAI({
+      ...(this.#apiKey === undefined ? {} : { apiKey: this.#apiKey }),
+      baseURL: this.#baseUrl,
+      fetch: (input, init) => this.#sdkFetch(input, init),
+      name: this.id,
+    });
   }
 
   async listModels(): Promise<readonly ModelDescriptor[]> {
@@ -279,7 +268,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
         const models = body.data
           .filter(({ id }) => this.#modelFilter?.(id) ?? true)
           .map(({ id }) => {
-            const capabilities = inferModelCapabilities(id);
+            const capabilities = inferModelCapabilities(id, this.id);
             return {
               displayName: id,
               endpointFamily: capabilities.endpointFamily,
@@ -320,24 +309,29 @@ export class OpenAICompatibleProvider implements ModelProvider {
     });
   }
 
-  async #chatCompletion(init: {
-    defaultMaxTokens?: number | undefined;
-    messages: ReadonlyArray<{ content: string; role: "assistant" | "system" | "user" }>;
-    modelId: string;
-    onAttempt?: () => void;
-    requestedMaxTokens?: number | undefined;
-    signal?: AbortSignal | undefined;
-    temperature?: number | undefined;
-  }): Promise<SdkCompletion> {
+  async #completionWithBudget(
+    family: "chat" | "responses",
+    init: {
+      defaultMaxTokens?: number | undefined;
+      messages: ReadonlyArray<{ content: string; role: "assistant" | "system" | "user" }>;
+      modelId: string;
+      onAttempt?: () => void;
+      requestedMaxTokens?: number | undefined;
+      signal?: AbortSignal | undefined;
+      temperature?: number | undefined;
+    },
+    ceiling: number,
+  ): Promise<SdkCompletion> {
     const initialMaxTokens = init.requestedMaxTokens ?? init.defaultMaxTokens;
     let maxTokens =
       initialMaxTokens === undefined
         ? undefined
-        : Math.max(64, Math.min(8_192, initialMaxTokens));
+        : Math.max(64, Math.min(ceiling, initialMaxTokens));
     for (;;) {
       let response: SdkCompletion;
       try {
         response = await this.#generateSdkCompletion({
+          family,
           maxTokens,
           messages: init.messages,
           modelId: init.modelId,
@@ -349,17 +343,20 @@ export class OpenAICompatibleProvider implements ModelProvider {
         const tokenLimitRejection =
           error instanceof ProviderError &&
           error.status === 400 &&
-          /max[_ ]?tokens|maximum context|context length/i.test(error.message);
+          /max[_ ]?tokens|maximum context|context length|max_output_tokens|output_tokens/i.test(
+            error.message,
+          );
         if (!tokenLimitRejection || (maxTokens ?? 0) <= 512) throw error;
         maxTokens = Math.floor((maxTokens ?? 1024) / 2);
         continue;
       }
-      if (response.finishReason !== "length" || (maxTokens ?? 0) >= 8_192) return response;
-      maxTokens = Math.min(8_192, (maxTokens ?? 1024) * 2);
+      if (response.finishReason !== "length" || (maxTokens ?? 0) >= ceiling) return response;
+      maxTokens = Math.min(ceiling, (maxTokens ?? (family === "responses" ? 3_000 : 1_024)) * 2);
     }
   }
 
   async #generateSdkCompletion(init: {
+    family: "chat" | "responses";
     maxTokens: number | undefined;
     messages: ReadonlyArray<{ content: string; role: "assistant" | "system" | "user" }>;
     modelId: string;
@@ -369,6 +366,11 @@ export class OpenAICompatibleProvider implements ModelProvider {
   }): Promise<SdkCompletion> {
     let lastError: ProviderError | undefined;
     const deadline = Date.now() + this.#requestTimeoutMs;
+    const bareModelId = stripProviderPrefix(init.modelId);
+    const model =
+      init.family === "responses"
+        ? this.#responsesSdkProvider.responses(bareModelId)
+        : this.#sdkProvider.chatModel(bareModelId);
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const remainingMs = deadline - Date.now();
       if (remainingMs <= 0) {
@@ -385,7 +387,10 @@ export class OpenAICompatibleProvider implements ModelProvider {
           ...(init.maxTokens === undefined ? {} : { maxOutputTokens: init.maxTokens }),
           maxRetries: 0,
           messages: init.messages.map(({ content, role }) => ({ content, role })),
-          model: this.#sdkProvider.chatModel(stripProviderPrefix(init.modelId)),
+          model,
+          ...(init.family === "responses"
+            ? { providerOptions: { openai: { store: false } } }
+            : {}),
           ...(init.temperature === undefined ? {} : { temperature: init.temperature }),
           timeout: remainingMs,
         });
@@ -431,137 +436,8 @@ export class OpenAICompatibleProvider implements ModelProvider {
     });
   }
 
-  #extractResponsesText(response: z.infer<typeof ResponsesResponseSchema>): string {
-    if (typeof response.output_text === "string" && response.output_text.length > 0) {
-      return response.output_text;
-    }
-    const pieces: string[] = [];
-    for (const item of response.output ?? []) {
-      if (typeof item !== "object" || item === null) continue;
-      const record = item as Record<string, unknown>;
-      if (record.type !== "message") continue;
-      const content = record.content;
-      if (!Array.isArray(content)) continue;
-      for (const part of content) {
-        if (typeof part !== "object" || part === null) continue;
-        const chunk = part as Record<string, unknown>;
-        if (chunk.type === "output_text" && typeof chunk.text === "string") {
-          pieces.push(chunk.text);
-        }
-      }
-    }
-    return pieces.join("");
-  }
-
-  #mapResponsesStatus(status: string | undefined): string {
-    if (status === undefined) return "stop";
-    const normalized = status.toLowerCase();
-    if (normalized === "completed") return "stop";
-    if (normalized === "incomplete") return "length";
-    if (normalized === "failed" || normalized === "cancelled") return "error";
-    return normalized;
-  }
-
-  async #requestResponsesOnce(init: {
-    maxTokens?: number | undefined;
-    messages: ReadonlyArray<{ content: string; role: "assistant" | "system" | "user" }>;
-    modelId: string;
-    signal?: AbortSignal | undefined;
-    temperature?: number | undefined;
-    jsonMode?: boolean | undefined;
-  }): Promise<SdkCompletion> {
-    const bareModelId = stripProviderPrefix(init.modelId);
-    const input = init.messages.map(({ content, role }) => ({ content, role }));
-    const body = await this.#requestJson(
-      "/responses",
-      {
-        body: JSON.stringify({
-          input,
-          ...(init.jsonMode === true
-            ? { text: { format: { type: "json_object" } } }
-            : {}),
-          ...(init.maxTokens === undefined ? {} : { max_output_tokens: init.maxTokens }),
-          ...(init.temperature === undefined ? {} : { temperature: init.temperature }),
-          model: bareModelId,
-          store: false,
-        }),
-        headers: { "Content-Type": "application/json" },
-        method: "POST",
-      },
-      ResponsesResponseSchema,
-      completionResponseLimitBytes,
-      true,
-      init.signal,
-    );
-    const text = this.#extractResponsesText(body);
-    const finishReason = this.#mapResponsesStatus(body.status);
-    const responseModel = body.model ?? bareModelId;
-    return {
-      finishReason,
-      modelId: responseModel,
-      text,
-      usage: {
-        ...(body.usage?.input_tokens === undefined
-          ? {}
-          : { inputTokens: body.usage.input_tokens }),
-        ...(body.usage?.output_tokens === undefined
-          ? {}
-          : { outputTokens: body.usage.output_tokens }),
-        ...(body.usage?.total_tokens === undefined
-          ? {}
-          : { totalTokens: body.usage.total_tokens }),
-      },
-    };
-  }
-
-  async #responsesCompletion(init: {
-    defaultMaxTokens?: number | undefined;
-    jsonMode?: boolean;
-    messages: ReadonlyArray<{ content: string; role: "assistant" | "system" | "user" }>;
-    modelId: string;
-    onAttempt?: () => void;
-    requestedMaxTokens?: number | undefined;
-    signal?: AbortSignal | undefined;
-    temperature?: number | undefined;
-  }): Promise<SdkCompletion> {
-    const initialMaxTokens = init.requestedMaxTokens ?? init.defaultMaxTokens;
-    let maxTokens =
-      initialMaxTokens === undefined
-        ? undefined
-        : Math.max(64, Math.min(16_384, initialMaxTokens));
-    for (;;) {
-      try {
-        init.onAttempt?.();
-        return await this.#requestResponsesOnce({
-          ...(init.jsonMode === undefined ? {} : { jsonMode: init.jsonMode }),
-          ...(maxTokens === undefined ? {} : { maxTokens }),
-          messages: init.messages,
-          modelId: init.modelId,
-          ...(init.signal === undefined ? {} : { signal: init.signal }),
-          ...(init.temperature === undefined ? {} : { temperature: init.temperature }),
-        });
-      } catch (error) {
-        const tokenLimitRejection =
-          error instanceof ProviderError &&
-          error.status === 400 &&
-          /max[_ ]?tokens|maximum context|context length|max_output_tokens|output_tokens/i.test(
-            error.message,
-          );
-        if (!tokenLimitRejection || (maxTokens ?? 0) <= 512) throw error;
-        maxTokens = Math.floor((maxTokens ?? 1024) / 2);
-        continue;
-      }
-    }
-  }
-
-  #requiresResponsesEndpoint(modelId: string): boolean {
-    if (this.id !== "opencode-zen") return false;
-    return isResponsesOnlyModel(modelId);
-  }
-
   async #completion(init: {
     defaultMaxTokens?: number | undefined;
-    jsonMode?: boolean;
     messages: ReadonlyArray<{ content: string; role: "assistant" | "system" | "user" }>;
     modelId: string;
     onAttempt?: () => void;
@@ -569,17 +445,13 @@ export class OpenAICompatibleProvider implements ModelProvider {
     signal?: AbortSignal | undefined;
     temperature?: number | undefined;
   }): Promise<SdkCompletion> {
-    if (this.#requiresResponsesEndpoint(init.modelId)) {
-      let maxTokens = init.requestedMaxTokens ?? init.defaultMaxTokens;
-      // Muse Spark Free støtter stor output (131k), men beslutninger trenger bare noen tusen.
-      // Doble ved avskjæring opp til 16k; #responsesCompletion håndterer halvering ved 400-feil.
-      for (;;) {
-        const response = await this.#responsesCompletion({ ...init, requestedMaxTokens: maxTokens });
-        if (response.finishReason !== "length" || (maxTokens ?? 0) >= 16_384) return response;
-        maxTokens = Math.min(16_384, (maxTokens ?? 3_000) * 2);
-      }
+    const model = await this.#findModel(init.modelId);
+    if (model.endpointFamily === "responses") {
+      // Responses-modeller kan ha stor output (opptil 131k), men beslutninger
+      // trenger bare noen tusen. Doble ved avskjæring opp til 16k.
+      return this.#completionWithBudget("responses", init, 16_384);
     }
-    return this.#chatCompletion(init);
+    return this.#completionWithBudget("chat", init, 8_192);
   }
 
   async generateDecision(request: DecisionRequest): Promise<DecisionResult> {
@@ -604,7 +476,6 @@ export class OpenAICompatibleProvider implements ModelProvider {
         // (finishReason=length) dobles budsjettet automatisk opp til taket,
         // slik at trege gratismodeller ikke tidsavbryter unødvendig.
         defaultMaxTokens: 1_024,
-        jsonMode: this.#requiresResponsesEndpoint(request.modelId),
         messages: [
           { content: system, role: "system" },
           { content: request.prompt, role: "user" },

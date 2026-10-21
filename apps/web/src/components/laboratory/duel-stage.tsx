@@ -10,6 +10,7 @@ import {
   Pause,
   Play,
   RotateCcw,
+  SkipForward,
   Sparkles,
   Swords,
   Trophy,
@@ -313,6 +314,14 @@ export function DuelStage(props: DuelStageProps) {
                 onClick={() => { setPlaying(false); setPosition((value) => Math.min(result.events.length, value + 1)); }}
               >
                 <ChevronRight />
+              </Button>
+              <Button
+                aria-label="Hopp til slutt"
+                size="icon-sm"
+                variant="ghost"
+                onClick={() => { setPlaying(false); setPosition(result.events.length); }}
+              >
+                <SkipForward />
               </Button>
             </div>
             <p className="truncate font-mono text-[10px] text-muted-foreground">

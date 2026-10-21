@@ -11,8 +11,9 @@
   },
   "dependencies": {
     "@ai-lab/domain": "workspace:*",
-    "@ai-sdk/openai-compatible": "^3.0.37",
-    "ai": "^7.0.71",
+    "@ai-sdk/openai": "^4.0.99",
+    "@ai-sdk/openai-compatible": "^3.0.75",
+    "ai": "^7.0.148",
     "zod": "^4.4.3"
   }
 }

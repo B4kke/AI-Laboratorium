@@ -20,11 +20,21 @@ test("åpner laboratoriet, validerer designer og kjører en lokal duell", async 
   await idea.fill("To AI-er fordeler en knapp energireserve over flere runder.");
   await expect(createArena).toBeEnabled();
 
+  await createArena.click();
+  const preview = page.getByRole("region", { name: "Forhåndsvisning av ny arena" });
+  await expect(preview).toBeVisible();
+  await expect(preview.getByText(/Validert ArenaSpec/)).toBeVisible();
+  await expect(preview.getByRole("table")).toBeVisible();
+  await preview.getByRole("button", { name: "Bruk i duell" }).click();
+  await expect(preview).toHaveCount(0);
+
   await page.getByRole("button", { name: "Start hurtigduell" }).click();
   await expect(
     page.getByText(/Direkte strøm|Avspilling pågår|Avspilling fullført/),
   ).toBeVisible({ timeout: 20_000 });
   await expect(page.getByRole("button", { name: "Start hurtigduell" })).toBeEnabled();
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  // Next.js har en innebygd, tom route-announcer med role="alert". Testen
+  // skal bare avvise appens egne, synlige feilmeldinger.
+  await expect(page.getByRole("alert", { name: "Feilmelding" })).toHaveCount(0);
   expect(consoleErrors).toEqual([]);
 });

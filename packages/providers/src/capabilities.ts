@@ -6,7 +6,9 @@ export type InferredCapabilities = {
   supportsTools: boolean;
 };
 
-/** Fjern `opencode/`-prefiks for direkte Zen-kall. Zen forventer bar ID. */
+export type CapabilityProviderId = ProviderSnapshot["providerId"];
+
+/** Fjern `opencode/`-prefiks for direkte OpenCode-kall. API-et forventer bar ID. */
 export function stripProviderPrefix(modelId: string): string {
   const trimmed = modelId.trim();
   const slash = trimmed.indexOf("/");
@@ -22,62 +24,66 @@ export function normalizeModelIdForComparison(modelId: string): string {
 }
 
 /**
- * Muse Spark Contributor Free (og annen Muse) på Zen er Responses-only.
- * Chat-completions mot disse gir HTTP 500 og må routes til /responses.
+ * OpenCode Console dokumenterer at GPT-, Grok- og Muse-modeller bruker
+ * Responses-API-et. Chat-completions mot disse kan gi HTTP 500.
+ * NVIDIA NIM-adapteren bruker chat-completions for hele sin katalog.
  */
-export function isResponsesOnlyModel(modelId: string): boolean {
+export function isResponsesModel(
+  modelId: string,
+  providerId: CapabilityProviderId = "opencode-zen",
+): boolean {
+  if (providerId !== "opencode-zen") return false;
   const bare = stripProviderPrefix(modelId).toLowerCase();
-  return bare.startsWith("muse-spark");
+  return (
+    bare.startsWith("muse-") ||
+    bare.startsWith("gpt-") ||
+    bare.startsWith("grok-") ||
+    bare.startsWith("codex-")
+  );
 }
 
-function isSafetyEmbedOrParse(bare: string): boolean {
+/** Bakoverkompatibelt navn for OpenCode Responses-modeller. */
+export function isResponsesOnlyModel(modelId: string): boolean {
+  return isResponsesModel(modelId, "opencode-zen");
+}
+
+/**
+ * Modeller som ikke kan brukes som arena-agenter: sikkerhetsklassifisering,
+ * embedding, parsing og reward-modeller.
+ */
+export function isNonChatModel(modelId: string): boolean {
+  const bare = stripProviderPrefix(modelId).toLowerCase();
   return (
     bare.includes("safety-guard") ||
     bare.includes("content-safety") ||
     bare.includes("embed") ||
     bare.includes("nemotron-parse") ||
-    bare.includes("reward")
+    bare.includes("reward") ||
+    bare.includes("rerank")
   );
 }
 
-function isCapableChatModel(bare: string): boolean {
-  return (
-    bare.includes("nemotron") ||
-    bare.includes("llama-") ||
-    bare.includes("mimo") ||
-    bare.includes("ling-") ||
-    bare.includes("big-pickle") ||
-    bare.includes("deepseek") ||
-    bare.includes("qwen")
-  );
-}
-
-export function inferModelCapabilities(modelId: string): InferredCapabilities {
-  const bare = stripProviderPrefix(modelId).toLowerCase();
-  if (isResponsesOnlyModel(modelId)) {
+export function inferModelCapabilities(
+  modelId: string,
+  providerId: CapabilityProviderId = "opencode-zen",
+): InferredCapabilities {
+  if (isResponsesModel(modelId, providerId)) {
     return {
       endpointFamily: "responses",
       supportsStructuredOutput: true,
       supportsTools: true,
     };
   }
-  if (isSafetyEmbedOrParse(bare)) {
+  if (isNonChatModel(modelId)) {
     return {
       endpointFamily: "chat-completions",
       supportsStructuredOutput: false,
       supportsTools: false,
     };
   }
-  if (isCapableChatModel(bare)) {
-    return {
-      endpointFamily: "chat-completions",
-      supportsStructuredOutput: true,
-      supportsTools: true,
-    };
-  }
   return {
     endpointFamily: "chat-completions",
-    supportsStructuredOutput: false,
-    supportsTools: false,
+    supportsStructuredOutput: true,
+    supportsTools: true,
   };
 }

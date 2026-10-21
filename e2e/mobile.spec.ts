@@ -1,0 +1,44 @@
+import { expect, test } from "@playwright/test";
+
+async function viewportOverflow(page: import("@playwright/test").Page): Promise<number> {
+  return page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+}
+
+test("mobil: designer, forhåndsvisning og duell uten horisontal overløp", async ({
+  isMobile,
+  page,
+}) => {
+  test.skip(!isMobile, "Kjøres bare i mobilprosjektet");
+  const consoleErrors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text());
+  });
+
+  await page.goto("/");
+  await expect(page.getByText("AI-Laboratorium", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Arenaen er klar")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Start hurtigduell" })).toBeVisible();
+  expect(await viewportOverflow(page)).toBeLessThanOrEqual(1);
+
+  await page.getByRole("button", { name: "Arenadesigner" }).click();
+  await page
+    .getByRole("textbox", { name: "Beskriv en ny arena" })
+    .fill("To AI-er forhandler om en knapp energireserve og kan samarbeide eller sikre seg selv.");
+  await page.getByRole("button", { name: "Lag validert arena" }).click();
+
+  const preview = page.getByRole("region", { name: "Forhåndsvisning av ny arena" });
+  await expect(preview).toBeVisible();
+  await expect(preview.getByText(/Validert ArenaSpec/)).toBeVisible();
+  expect(await viewportOverflow(page)).toBeLessThanOrEqual(1);
+
+  await preview.getByRole("button", { name: "Bruk i duell" }).click();
+  await page.getByRole("button", { name: "Start hurtigduell" }).click();
+  await expect(
+    page.getByText(/Direkte strøm|Avspilling pågår|Avspilling fullført/),
+  ).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole("button", { name: "Start hurtigduell" })).toBeEnabled();
+  await expect(page.getByRole("region", { name: "Etter duellen" })).toBeVisible();
+  expect(await viewportOverflow(page)).toBeLessThanOrEqual(1);
+  await expect(page.getByRole("alert", { name: "Feilmelding" })).toHaveCount(0);
+  expect(consoleErrors).toEqual([]);
+});

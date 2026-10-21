@@ -1,11 +1,13 @@
 import {
   AgentSnapshotSchema,
+  ArenaTemplateSchema,
   DuelResultSchema,
   EventEnvelopeSchema,
   LineageEdgeSchema,
   ProviderSnapshotSchema,
   createDeterministicId,
   type AgentSnapshot,
+  type ArenaTemplate,
   type DuelResult,
   type EntityId,
   type EventEnvelope,
@@ -387,6 +389,75 @@ export class LaboratoryRepository {
         JSON.stringify(snapshot),
         snapshot.capturedAt,
       ],
+    );
+  }
+
+  async saveArenaTemplate(templateInput: ArenaTemplate): Promise<ArenaTemplate> {
+    const template = ArenaTemplateSchema.parse(templateInput);
+    await this.#pool.query(
+      `INSERT INTO arena_templates(
+         id, arena_id, arena_version, title, source, originating_prompt,
+         validation_version, designer_provider_id, designer_model_id, spec,
+         created_at, updated_at
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11,now())
+       ON CONFLICT (id) DO UPDATE SET
+         title=EXCLUDED.title,
+         source=EXCLUDED.source,
+         originating_prompt=EXCLUDED.originating_prompt,
+         validation_version=EXCLUDED.validation_version,
+         designer_provider_id=EXCLUDED.designer_provider_id,
+         designer_model_id=EXCLUDED.designer_model_id,
+         spec=EXCLUDED.spec,
+         updated_at=now()`,
+      [
+        template.id,
+        template.spec.id,
+        template.spec.version,
+        template.spec.title,
+        template.source,
+        template.originatingPrompt,
+        template.validationVersion,
+        template.designerProviderId ?? null,
+        template.designerModelId ?? null,
+        JSON.stringify(template.spec),
+        template.createdAt,
+      ],
+    );
+    return template;
+  }
+
+  async listArenaTemplates(limit = 100): Promise<readonly ArenaTemplate[]> {
+    const safeLimit = Math.max(1, Math.min(500, Math.trunc(limit)));
+    const result = await this.#pool.query<{
+      created_at: Date;
+      designer_model_id: string | null;
+      designer_provider_id: string | null;
+      id: string;
+      originating_prompt: string;
+      source: string;
+      spec: unknown;
+      validation_version: string;
+    }>(
+      `SELECT id, source, originating_prompt, validation_version,
+              designer_provider_id, designer_model_id, spec, created_at
+       FROM arena_templates
+       ORDER BY created_at DESC, id
+       LIMIT $1`,
+      [safeLimit],
+    );
+    return result.rows.map((row) =>
+      ArenaTemplateSchema.parse({
+        createdAt: row.created_at.toISOString(),
+        ...(row.designer_model_id === null ? {} : { designerModelId: row.designer_model_id }),
+        ...(row.designer_provider_id === null
+          ? {}
+          : { designerProviderId: row.designer_provider_id }),
+        id: row.id,
+        originatingPrompt: row.originating_prompt,
+        source: row.source,
+        spec: row.spec,
+        validationVersion: row.validation_version,
+      }),
     );
   }
 

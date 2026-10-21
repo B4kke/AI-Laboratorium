@@ -1,4 +1,10 @@
-import type { AgentSnapshot, LineageEdge } from "@ai-lab/domain";
+import type {
+  AgentSnapshot,
+  ArenaSpec,
+  ArenaTemplate,
+  DuelResult,
+  LineageEdge,
+} from "@ai-lab/domain";
 import type { AgentListItem, EvolutionFeedItem, EvolutionJob } from "@ai-lab/db";
 import type { EvolutionRequest, StoredEvolutionResult } from "@ai-lab/evolution";
 import type { ModelDescriptor, ProviderHealth, ProviderId } from "@ai-lab/providers";
@@ -16,6 +22,30 @@ export type AgentDetailResponse = {
 };
 
 export type CreateAgentResponse = AgentDetailResponse;
+
+export type DuelHistoryEntry = {
+  agentAName: string;
+  agentASide: "a" | "b";
+  agentBName: string;
+  result: DuelResult;
+};
+
+export type ArenaDraftResponse = {
+  lintWarnings: readonly string[];
+  originatingPrompt: string;
+  source: "local-safe-designer" | "model";
+  spec: ArenaSpec;
+};
+
+export type ArenaTemplateListResponse = {
+  persistence: "not-configured" | "postgres";
+  templates: readonly ArenaTemplate[];
+};
+
+export type CreateArenaTemplateResponse = {
+  persistence: "postgres";
+  template: ArenaTemplate;
+};
 
 export type EvolutionEnqueueResponse = {
   estimatedProviderCalls: number;

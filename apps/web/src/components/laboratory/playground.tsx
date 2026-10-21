@@ -9,6 +9,11 @@ import {
   type DuelResult,
   type EventEnvelope,
 } from "@ai-lab/domain";
+import {
+  evaluateBenchmark,
+  type BenchmarkMatch,
+  type DuelBenchmarkEvaluation,
+} from "@ai-lab/evaluation";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { EventSourceParserStream } from "eventsource-parser/stream";
@@ -28,6 +33,8 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 
 import { AgentConfig } from "@/components/laboratory/agent-config";
+import { ArenaDraftPreview } from "@/components/laboratory/arena-draft-preview";
+import { DuelActions } from "@/components/laboratory/duel-actions";
 import { DuelStage } from "@/components/laboratory/duel-stage";
 import { Inspector } from "@/components/laboratory/inspector";
 import { Badge } from "@/components/ui/badge";
@@ -46,7 +53,11 @@ import {
   readApiResponse,
   type AgentDetailResponse,
   type AgentLibraryResponse,
+  type ArenaDraftResponse,
+  type ArenaTemplateListResponse,
   type CreateAgentResponse,
+  type CreateArenaTemplateResponse,
+  type DuelHistoryEntry,
   type ProviderCatalogEntry,
   type ProviderCatalogResponse,
 } from "@/lib/laboratory-types";
@@ -105,12 +116,6 @@ const initialAgentB: AgentConfiguration = {
   providerId: "mock",
   soul: "Jeg er Nova. Jeg er skarp, opportunistisk og utfordrer løfter som ikke kan etterprøves.",
   strategy: "opportunist",
-};
-
-type ArenaDraftResponse = {
-  lintWarnings: readonly string[];
-  source: "local-safe-designer" | "model";
-  spec: ArenaSpec;
 };
 
 const DuelStreamMessageSchema = z.discriminatedUnion("kind", [
@@ -220,6 +225,29 @@ export function Playground({ initialArenas }: PlaygroundProps) {
     AgentLibraryResponse["agents"] | null
   >(null);
   const [savingAgent, setSavingAgent] = useState<"a" | "b" | null>(null);
+  const [pendingDraft, setPendingDraft] = useState<ArenaDraftResponse | null>(null);
+  const [pendingDraftDesigner, setPendingDraftDesigner] = useState<{
+    modelId: string;
+    providerId: "nvidia-nim" | "opencode-zen";
+  } | null>(null);
+  const [savingTemplate, setSavingTemplate] = useState(false);
+  const [templateSaveMessage, setTemplateSaveMessage] = useState<string | null>(null);
+  const [duelHistory, setDuelHistory] = useState<readonly DuelHistoryEntry[]>([]);
+  const [benchmark, setBenchmark] = useState<DuelBenchmarkEvaluation | null>(null);
+  const [benchmarkMatches, setBenchmarkMatches] = useState<readonly BenchmarkMatch[]>([]);
+  const [benchmarkProgress, setBenchmarkProgress] = useState<{
+    completed: number;
+    total: number;
+  } | null>(null);
+  const [benchmarking, setBenchmarking] = useState(false);
+  const [showComparison, setShowComparison] = useState(false);
+  const [evolutionPreset, setEvolutionPreset] = useState<{
+    arenaId: string;
+    modelId?: string;
+    nonce: number;
+    providerId?: "nvidia-nim" | "opencode-zen";
+    seed: string;
+  } | null>(null);
   const queryClient = useQueryClient();
   const arenaDesignerForm = useForm<ArenaDesignerForm>({
     defaultValues: { idea: "" },
@@ -246,13 +274,35 @@ export function Playground({ initialArenas }: PlaygroundProps) {
     },
     queryKey: ["agent-library", connectionRevision],
   });
+  const arenaTemplateQuery = useQuery({
+    queryFn: async ({ signal }) => {
+      const response = await fetch("/api/arena/templates", {
+        headers: authorizationHeaders(connectedAccessToken),
+        signal,
+      });
+      return readApiResponse<ArenaTemplateListResponse>(response);
+    },
+    queryKey: ["arena-templates", connectionRevision],
+  });
   const providers = providerCatalogQuery.data?.providers ?? initialProviders;
   const savedAgents = savedAgentOverride ?? agentLibraryQuery.data?.agents ?? [];
   const agentPersistence = agentLibraryQuery.data?.persistence ?? "not-configured";
+  const canPersistTemplates = agentPersistence === "postgres";
+
+  const availableArenas = useMemo(() => {
+    const templates = arenaTemplateQuery.data?.templates ?? [];
+    if (templates.length === 0) return arenas;
+    const byId = new Map(arenas.map((entry) => [entry.id, entry]));
+    for (const template of templates) {
+      if (byId.has(template.spec.id)) continue;
+      byId.set(template.spec.id, template.spec);
+    }
+    return [...byId.values()];
+  }, [arenaTemplateQuery.data, arenas]);
 
   const arena = useMemo(
-    () => arenas.find(({ id }) => id === arenaId) ?? arenas[0],
-    [arenaId, arenas],
+    () => availableArenas.find(({ id }) => id === arenaId) ?? availableArenas[0],
+    [arenaId, availableArenas],
   );
   const remoteDesignerAvailable = agentA.providerId !== "mock";
   const configuredCount = providers.filter(({ models }) => models.length > 0).length;
@@ -408,6 +458,45 @@ export function Playground({ initialArenas }: PlaygroundProps) {
     }
   }
 
+  async function performDuel(options: {
+    arena: ArenaSpec;
+    seed: string;
+    swapSides: boolean;
+  }): Promise<{ agentASide: "a" | "b"; reportToken: string; result: DuelResult }> {
+    const response = await fetch("/api/duels/stream", {
+      body: JSON.stringify({
+        agentA,
+        agentB,
+        // Send hele spec-en, ikke bare id. Da virker også genererte og
+        // lagrede maler som ikke finnes i serverens innebygde katalog.
+        arenaSpec: options.arena,
+        seed: options.seed,
+        swapSides: options.swapSides,
+      }),
+      headers: {
+        ...(connectedAccessToken.length === 0
+          ? {}
+          : { Authorization: `Bearer ${connectedAccessToken}` }),
+        "Content-Type": "application/json",
+      },
+      method: "POST",
+    });
+    const completed = await consumeDuelStream(response, options.arena);
+    const agentASide: "a" | "b" = options.swapSides ? "b" : "a";
+    setDuelHistory((current) =>
+      [
+        {
+          agentAName: agentA.name,
+          agentASide,
+          agentBName: agentB.name,
+          result: completed.result,
+        },
+        ...current.filter(({ result }) => result.matchId !== completed.result.matchId),
+      ].slice(0, 12),
+    );
+    return { ...completed, agentASide };
+  }
+
   async function runQuickDuel() {
     if (arena === undefined) return;
     setLoading(true);
@@ -416,18 +505,11 @@ export function Playground({ initialArenas }: PlaygroundProps) {
     setReportToken(null);
     setSelectedEvent(null);
     setLiveResult(null);
+    setBenchmark(null);
+    setBenchmarkMatches([]);
+    setTemplateSaveMessage(null);
     try {
-      const response = await fetch("/api/duels/stream", {
-        body: JSON.stringify({ agentA, agentB, arenaId: arena.id, seed, swapSides: false }),
-        headers: {
-          ...(connectedAccessToken.length === 0
-            ? {}
-            : { Authorization: `Bearer ${connectedAccessToken}` }),
-          "Content-Type": "application/json",
-        },
-        method: "POST",
-      });
-      await consumeDuelStream(response, arena);
+      await performDuel({ arena, seed, swapSides: false });
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Duellen kunne ikke kjøres");
     } finally {
@@ -436,7 +518,10 @@ export function Playground({ initialArenas }: PlaygroundProps) {
     }
   }
 
-  async function consumeDuelStream(response: Response, liveArena: ArenaSpec) {
+  async function consumeDuelStream(
+    response: Response,
+    liveArena: ArenaSpec,
+  ): Promise<{ reportToken: string; result: DuelResult }> {
     if (!response.ok || response.body === null) {
       let message = "Duellen kunne ikke kjøres";
       try {
@@ -461,6 +546,8 @@ export function Playground({ initialArenas }: PlaygroundProps) {
     const reader = eventStream.getReader();
     const events: EventEnvelope[] = [];
     let completed = false;
+    let completedResult: DuelResult | undefined;
+    let completedReportToken: string | undefined;
     try {
       while (true) {
         const { done, value } = await reader.read();
@@ -475,6 +562,8 @@ export function Playground({ initialArenas }: PlaygroundProps) {
         } else if (message.kind === "result") {
           if (completed) throw new Error("Duellstrømmen inneholdt flere sluttresultater");
           completed = true;
+          completedResult = message.result;
+          completedReportToken = message.reportToken;
           setResult(message.result);
           setReportToken(message.reportToken);
           setSelectedEvent(message.result.events[0] ?? null);
@@ -489,7 +578,10 @@ export function Playground({ initialArenas }: PlaygroundProps) {
     } finally {
       reader.releaseLock();
     }
-    if (!completed) throw new Error("Duellstrømmen ble avsluttet før sluttresultatet kom");
+    if (!completed || completedResult === undefined || completedReportToken === undefined) {
+      throw new Error("Duellstrømmen ble avsluttet før sluttresultatet kom");
+    }
+    return { reportToken: completedReportToken, result: completedResult };
   }
 
   async function createArena({ idea }: ArenaDesignerForm) {
@@ -512,11 +604,14 @@ export function Playground({ initialArenas }: PlaygroundProps) {
         method: "POST",
       });
       const draft = await readApiResponse<ArenaDraftResponse>(response);
-      setArenas((current) => [draft.spec, ...current.filter(({ id }) => id !== draft.spec.id)]);
-      setArenaId(draft.spec.id);
-      invalidateReplay();
+      setPendingDraft(draft);
+      setPendingDraftDesigner(
+        useModel && agentA.providerId !== "mock"
+          ? { modelId: agentA.modelId, providerId: agentA.providerId }
+          : null,
+      );
       setDesignNotice(
-        `${draft.source === "model" ? "Modellforslaget" : "Den sikre malen"} er validert og klar.${draft.lintWarnings.length > 0 ? ` ${draft.lintWarnings[0]}` : ""}`,
+        `${draft.source === "model" ? "Modellforslaget" : "Den sikre malen"} er validert. Se gjennom reglene før du bruker arenaen.`,
       );
       arenaDesignerForm.reset();
     } catch (caught) {
@@ -524,6 +619,181 @@ export function Playground({ initialArenas }: PlaygroundProps) {
     } finally {
       setDesigning(false);
     }
+  }
+
+  function applyPendingDraft() {
+    if (pendingDraft === null) return;
+    setArenas((current) => [
+      pendingDraft.spec,
+      ...current.filter(({ id }) => id !== pendingDraft.spec.id),
+    ]);
+    setArenaId(pendingDraft.spec.id);
+    setPendingDraft(null);
+    setPendingDraftDesigner(null);
+    setDesignNotice(`Arenaen «${pendingDraft.spec.title}» er tatt i bruk.`);
+    invalidateReplay();
+  }
+
+  function discardPendingDraft() {
+    setPendingDraft(null);
+    setPendingDraftDesigner(null);
+    setDesignNotice("Forslaget ble forkastet. Ingen arena ble endret.");
+  }
+
+  async function persistArenaTemplate(input: {
+    designer?: { modelId: string; providerId: "nvidia-nim" | "opencode-zen" } | null;
+    originatingPrompt: string;
+    source: "local-safe-designer" | "manual" | "model";
+    spec: ArenaSpec;
+  }): Promise<boolean> {
+    setSavingTemplate(true);
+    setTemplateSaveMessage(null);
+    setError(null);
+    try {
+      const response = await fetch("/api/arena/templates", {
+        body: JSON.stringify({
+          ...(input.designer === null || input.designer === undefined
+            ? {}
+            : {
+                designerModelId: input.designer.modelId,
+                designerProviderId: input.designer.providerId,
+              }),
+          originatingPrompt: input.originatingPrompt,
+          source: input.source,
+          spec: input.spec,
+        }),
+        headers: {
+          ...authorizationHeaders(connectedAccessToken),
+          "Content-Type": "application/json",
+        },
+        method: "POST",
+      });
+      const created = await readApiResponse<CreateArenaTemplateResponse>(response);
+      queryClient.setQueryData<ArenaTemplateListResponse>(
+        ["arena-templates", connectionRevision],
+        (current) => ({
+          persistence: "postgres",
+          templates: [
+            created.template,
+            ...(current?.templates ?? []).filter(({ id }) => id !== created.template.id),
+          ],
+        }),
+      );
+      setTemplateSaveMessage(`Arenaen «${created.template.spec.title}» er lagret som mal.`);
+      return true;
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Arenaen kunne ikke lagres som mal");
+      return false;
+    } finally {
+      setSavingTemplate(false);
+    }
+  }
+
+  async function savePendingDraftTemplate() {
+    if (pendingDraft === null) return;
+    const saved = await persistArenaTemplate({
+      designer: pendingDraftDesigner,
+      originatingPrompt: pendingDraft.originatingPrompt,
+      source: pendingDraft.source,
+      spec: pendingDraft.spec,
+    });
+    if (saved) applyPendingDraft();
+  }
+
+  async function saveCurrentArenaTemplate() {
+    if (arena === undefined) return;
+    await persistArenaTemplate({
+      originatingPrompt: `Lagret fra hurtigduell: ${arena.title}.`,
+      source: "manual",
+      spec: arena,
+    });
+  }
+
+  async function runWithNewSeed() {
+    if (arena === undefined || loading || benchmarking) return;
+    const base = seed.trim().replace(/-k[0-9a-z]{4,8}$/i, "").slice(0, 110) || "norsk-duell";
+    const nextSeed = `${base}-k${crypto.randomUUID().slice(0, 5)}`;
+    setSeed(nextSeed);
+    setLoading(true);
+    setError(null);
+    setResult(null);
+    setReportToken(null);
+    setSelectedEvent(null);
+    setLiveResult(null);
+    setBenchmark(null);
+    setBenchmarkMatches([]);
+    setTemplateSaveMessage(null);
+    try {
+      await performDuel({ arena, seed: nextSeed, swapSides: false });
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Duellen kunne ikke kjøres");
+    } finally {
+      setLoading(false);
+      setLiveResult(null);
+    }
+  }
+
+  function swapSides() {
+    setAgentA(agentB);
+    setAgentB(agentA);
+    setBenchmark(null);
+    setBenchmarkMatches([]);
+    setTemplateSaveMessage(null);
+    invalidateReplay();
+  }
+
+  async function runBenchmark(trials: number) {
+    if (arena === undefined || loading || benchmarking) return;
+    const total = Math.max(2, Math.min(8, Math.trunc(trials)));
+    setBenchmarking(true);
+    setLoading(true);
+    setError(null);
+    setBenchmark(null);
+    setBenchmarkMatches([]);
+    setBenchmarkProgress({ completed: 0, total });
+    setTemplateSaveMessage(null);
+    const matches: BenchmarkMatch[] = [];
+    try {
+      for (let index = 0; index < total; index += 1) {
+        const completed = await performDuel({
+          arena,
+          seed: `${seed.trim()}-serie-${index + 1}`,
+          swapSides: index % 2 === 1,
+        });
+        matches.push({ agentASide: completed.agentASide, result: completed.result });
+        setBenchmarkProgress({ completed: index + 1, total });
+      }
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Serien kunne ikke fullføres");
+    } finally {
+      if (matches.length > 0) {
+        setBenchmark(evaluateBenchmark(matches));
+        setBenchmarkMatches(matches);
+      }
+      setBenchmarkProgress(null);
+      setBenchmarking(false);
+      setLoading(false);
+      setLiveResult(null);
+    }
+  }
+
+  function evolveThisSetup() {
+    if (arena === undefined) return;
+    if (!initialArenas.some(({ id }) => id === arena.id)) {
+      setError(
+        "Evolusjon støtter foreløpig bare de innebygde arenaene. Lagre malen og velg en innebygd arena for å evolverere oppsettet.",
+      );
+      return;
+    }
+    setEvolutionPreset({
+      arenaId: arena.id,
+      ...(agentA.providerId === "mock"
+        ? {}
+        : { modelId: agentA.modelId, providerId: agentA.providerId }),
+      nonce: Date.now(),
+      seed,
+    });
+    setMode("evolution");
   }
 
   async function exportReport(format: "html" | "json" | "pdf") {
@@ -595,7 +865,11 @@ export function Playground({ initialArenas }: PlaygroundProps) {
 
       <div className="mx-auto max-w-[1720px] px-4 py-5 sm:px-6 sm:py-7">
         {error !== null && (
-          <div role="alert" className="mb-5 flex items-start gap-3 rounded-xl border border-red-300/15 bg-red-400/[0.06] p-4 text-sm text-red-100">
+          <div
+            aria-label="Feilmelding"
+            className="mb-5 flex items-start gap-3 rounded-xl border border-red-300/15 bg-red-400/[0.06] p-4 text-sm text-red-100"
+            role="alert"
+          >
             <AlertTriangle className="mt-0.5 size-4 shrink-0" /><p className="flex-1">{error}</p>
             <button aria-label="Lukk feilmelding" onClick={() => setError(null)} type="button"><X className="size-4" /></button>
           </div>
@@ -606,13 +880,26 @@ export function Playground({ initialArenas }: PlaygroundProps) {
             accessToken={connectedAccessToken}
             arenas={initialArenas}
             onAgentsChanged={refreshAgentLibrary}
+            preset={evolutionPreset}
             providers={providers}
             savedAgents={savedAgents}
           />
         ) : arena === undefined ? (
           <p>Ingen arenaer er tilgjengelige.</p>
         ) : (
-          <div className="grid gap-5 xl:grid-cols-[310px_minmax(0,1fr)_300px]">
+          <>
+            {pendingDraft !== null ? (
+              <ArenaDraftPreview
+                draft={pendingDraft}
+                onApply={applyPendingDraft}
+                onDiscard={discardPendingDraft}
+                onSaveTemplate={() => void savePendingDraftTemplate()}
+                persistenceConfigured={canPersistTemplates}
+                saveNotice={templateSaveMessage}
+                saving={savingTemplate}
+              />
+            ) : null}
+            <div className="grid gap-5 xl:grid-cols-[310px_minmax(0,1fr)_300px]">
             <aside className="glass-panel h-fit rounded-2xl border border-white/8 xl:sticky xl:top-20 xl:max-h-[calc(100vh-6rem)] xl:overflow-y-auto">
               <div className="border-b border-white/7 p-5">
                 <div className="flex items-center justify-between">
@@ -629,7 +916,7 @@ export function Playground({ initialArenas }: PlaygroundProps) {
                   >
                     <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
                     <SelectContent>
-                      {arenas.map((entry) => <SelectItem key={entry.id} value={entry.id}>{entry.title}</SelectItem>)}
+                      {availableArenas.map((entry) => <SelectItem key={entry.id} value={entry.id}>{entry.title}</SelectItem>)}
                     </SelectContent>
                   </Select>
                 </label>
@@ -748,16 +1035,40 @@ export function Playground({ initialArenas }: PlaygroundProps) {
               </div>
             </aside>
 
-            <DuelStage
-              agentA={agentA}
-              agentB={agentB}
-              arena={arena}
-              key={`${result?.matchId ?? "preview"}-${runSerial}`}
-              live={liveResult !== null}
-              loading={loading}
-              onSelectEvent={setSelectedEvent}
-              result={liveResult ?? result}
-            />
+            <div className="min-w-0 space-y-5">
+              <DuelStage
+                agentA={agentA}
+                agentB={agentB}
+                arena={arena}
+                key={`${result?.matchId ?? "preview"}-${runSerial}`}
+                live={liveResult !== null}
+                loading={loading}
+                onSelectEvent={setSelectedEvent}
+                result={liveResult ?? result}
+              />
+              {result !== null ? (
+                <DuelActions
+                  agentAName={agentA.name}
+                  agentBName={agentB.name}
+                  benchmark={benchmark}
+                  benchmarkMatches={benchmarkMatches}
+                  benchmarkProgress={benchmarkProgress}
+                  benchmarking={benchmarking}
+                  busy={loading || benchmarking}
+                  canPersistTemplates={canPersistTemplates}
+                  history={duelHistory}
+                  onBenchmark={(trials) => void runBenchmark(trials)}
+                  onEvolve={evolveThisSetup}
+                  onNewSeed={() => void runWithNewSeed()}
+                  onSaveTemplate={() => void saveCurrentArenaTemplate()}
+                  onSwapSides={swapSides}
+                  onToggleComparison={() => setShowComparison((current) => !current)}
+                  saveMessage={templateSaveMessage}
+                  savingTemplate={savingTemplate}
+                  showComparison={showComparison}
+                />
+              ) : null}
+            </div>
 
             <Inspector
               arena={arena}
@@ -767,6 +1078,7 @@ export function Playground({ initialArenas }: PlaygroundProps) {
               selectedEvent={selectedEvent}
             />
           </div>
+          </>
         )}
       </div>
 

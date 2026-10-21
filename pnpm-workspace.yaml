@@ -8,6 +8,15 @@ allowBuilds:
   sharp: true
   unrs-resolver: true
 
+minimumReleaseAgeExclude:
+  - '@ai-sdk/gateway@4.0.121'
+  - '@ai-sdk/openai-compatible@3.0.75'
+  - '@ai-sdk/openai@4.0.99'
+  - '@ai-sdk/provider-utils@5.0.65'
+  - ai@7.0.148
+  - '@ai-sdk/mcp@2.0.81'
+  - '@ai-sdk/react@4.0.152'
+
 onlyBuiltDependencies:
   - esbuild
   - sharp

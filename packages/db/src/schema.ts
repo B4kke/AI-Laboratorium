@@ -1,4 +1,4 @@
-export const databaseSchemaVersion = 4;
+export const databaseSchemaVersion = 5;
 
 export const databaseSchemaSql = `
 CREATE TABLE IF NOT EXISTS schema_versions (
@@ -133,6 +133,24 @@ CREATE TABLE IF NOT EXISTS provider_snapshots (
 );
 
 CREATE INDEX IF NOT EXISTS provider_snapshots_run_idx ON provider_snapshots(run_id);
+
+CREATE TABLE IF NOT EXISTS arena_templates (
+  id text PRIMARY KEY,
+  arena_id varchar(64) NOT NULL,
+  arena_version varchar(30) NOT NULL,
+  title varchar(100) NOT NULL,
+  source varchar(30) NOT NULL CHECK (source IN ('local-safe-designer', 'manual', 'model')),
+  originating_prompt text NOT NULL,
+  validation_version varchar(32) NOT NULL,
+  designer_provider_id varchar(30),
+  designer_model_id varchar(200),
+  spec jsonb NOT NULL,
+  created_at timestamptz NOT NULL,
+  updated_at timestamptz NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS arena_templates_created_idx
+  ON arena_templates(created_at DESC, id);
 
 INSERT INTO schema_versions(version) VALUES (${databaseSchemaVersion})
 ON CONFLICT (version) DO NOTHING;

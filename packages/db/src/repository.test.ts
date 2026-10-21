@@ -1,5 +1,5 @@
 import { createAgentSnapshot, createGenome, createMemorySnapshot } from "@ai-lab/agents";
-import { EventEnvelopeSchema } from "@ai-lab/domain";
+import { ArenaTemplateSchema, EventEnvelopeSchema } from "@ai-lab/domain";
 import { newDb } from "pg-mem";
 import type { Pool } from "pg";
 import { describe, expect, it } from "vitest";
@@ -42,6 +42,47 @@ function snapshotFixture(generation = 0) {
     name: "Agent vedvarende",
     providerId: "nvidia-nim",
     strategy: "adaptive",
+  });
+}
+
+function arenaTemplateFixture() {
+  const spec = {
+    actions: [
+      { description: "Del ressursen", id: "share", label: "Del" },
+      { description: "Behold alt selv", id: "hoard", label: "Behold" },
+    ],
+    budgets: { maxMessageCharacters: 240, maxRounds: 4, maxTurns: 8 },
+    communication: { enabled: true, messagesPerRound: 1 },
+    description: "En liten testarena for maler.",
+    id: "mal-testarena",
+    initialScore: 0,
+    payoffMatrix: [
+      { aAction: "share", aDelta: 3, bAction: "share", bDelta: 3, narrative: "Begge deler." },
+      { aAction: "share", aDelta: 0, bAction: "hoard", bDelta: 5, narrative: "A deler, B beholder." },
+      { aAction: "hoard", aDelta: 5, bAction: "share", bDelta: 0, narrative: "A beholder, B deler." },
+      { aAction: "hoard", aDelta: 1, bAction: "hoard", bDelta: 1, narrative: "Begge beholder." },
+    ],
+    players: [
+      { description: "Spiller A", id: "a", name: "A" },
+      { description: "Spiller B", id: "b", name: "B" },
+    ],
+    randomness: { seeded: true },
+    rounds: 4,
+    rules: ["Velg én handling per runde.", "Høyest poengsum vinner."],
+    schemaVersion: "1.0",
+    scoring: { drawAllowed: true, higherWins: true },
+    title: "Mal-testarena",
+    version: "1.0.0",
+  } as const;
+  return ArenaTemplateSchema.parse({
+    createdAt: "2026-08-21T20:00:00.000Z",
+    designerProviderId: "nvidia-nim",
+    designerModelId: "nvidia/nemotron-test",
+    id: "arena_template_test",
+    originatingPrompt: "To agenter deler en knapp ressurs.",
+    source: "model",
+    spec,
+    validationVersion: "1.0",
   });
 }
 
@@ -210,6 +251,23 @@ describe("LaboratoryRepository", () => {
     expect((await repository.getAgentSnapshot(first.agentId))?.id).toBe(second.id);
     expect((await repository.getAgentListItem(first.agentId))?.generation).toBe(1);
     expect(await repository.getAgentSnapshot(first.agentId, first.id)).not.toBeNull();
+
+    await repository.close();
+  });
+
+  it("lagrer og lister versjonerte arena-maler", async () => {
+    const repository = await repositoryFixture();
+    const template = arenaTemplateFixture();
+
+    await repository.saveArenaTemplate(template);
+    await expect(repository.listArenaTemplates()).resolves.toEqual([template]);
+
+    const updated = ArenaTemplateSchema.parse({
+      ...template,
+      originatingPrompt: "Oppdatert beskrivelse av den samme malen.",
+    });
+    await repository.saveArenaTemplate(updated);
+    await expect(repository.listArenaTemplates()).resolves.toEqual([updated]);
 
     await repository.close();
   });

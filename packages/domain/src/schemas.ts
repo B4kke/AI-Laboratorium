@@ -104,6 +104,38 @@ export const ArenaSpecSchema = z
 
 export type ArenaSpec = z.infer<typeof ArenaSpecSchema>;
 
+export const ArenaTemplateSourceSchema = z.enum([
+  "local-safe-designer",
+  "manual",
+  "model",
+]);
+
+export type ArenaTemplateSource = z.infer<typeof ArenaTemplateSourceSchema>;
+
+export const ArenaTemplateSchema = z
+  .object({
+    createdAt: IsoDateSchema,
+    designerModelId: z.string().trim().min(1).max(200).optional(),
+    designerProviderId: z.enum(["nvidia-nim", "opencode-zen"]).optional(),
+    id: EntityIdSchema,
+    originatingPrompt: z.string().trim().min(1).max(2_000),
+    source: ArenaTemplateSourceSchema,
+    spec: ArenaSpecSchema,
+    validationVersion: z.string().trim().min(1).max(32),
+  })
+  .strict()
+  .superRefine((template, context) => {
+    if ((template.designerModelId === undefined) !== (template.designerProviderId === undefined)) {
+      context.addIssue({
+        code: "custom",
+        message: "designerModelId og designerProviderId må oppgis sammen",
+        path: ["designerModelId"],
+      });
+    }
+  });
+
+export type ArenaTemplate = z.infer<typeof ArenaTemplateSchema>;
+
 export const ProviderSnapshotSchema = z
   .object({
     capturedAt: IsoDateSchema,

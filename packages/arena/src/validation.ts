@@ -1,5 +1,8 @@
 import { ArenaSpecSchema, type ArenaSpec } from "@ai-lab/domain";
 
+/** Versjonen av den semantiske arena-valideringen som en mal ble lagret med. */
+export const arenaValidationVersion = "1.0";
+
 export type ArenaValidationIssue = {
   code:
     | "duplicate-action"
