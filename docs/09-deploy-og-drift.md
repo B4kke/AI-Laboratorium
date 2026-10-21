@@ -17,6 +17,8 @@ Lokale baselines krever ingen hemmeligheter og bør alltid brukes til smoke-test
 
 `DATABASE_URL=pgmem:local` kjører en PostgreSQL-lignende database **i prosessen**. Den er praktisk for tester og for å utforske API-et i én prosess, men webappen og workeren får hver sin database, så køjobber (Evolution og benchmark) blir aldri plukket opp. Køjobber krever derfor en ekte PostgreSQL.
 
+Alternativet for lokal utvikling er `INLINE_WORKER=true`: webappen plukker da opp køjobber selv, og én prosess mot `pgmem:local` er nok for å kjøre benchmark og Evolution lokalt. Flagget ignoreres når `NODE_ENV=production`, fordi en HTTP-prosess kan bli avsluttet midt i et løp. I produksjon kjøres jobbene alltid i `pnpm --filter @ai-lab/runner worker`.
+
 ## Vercel
 
 - Importer GitHub-repositoriet.

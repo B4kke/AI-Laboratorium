@@ -13,6 +13,7 @@ import {
   assertLaboratoryAccess,
   assertRemoteProviderAccess,
 } from "@/lib/server/provider-access";
+import { ensureInlineWorker } from "@/lib/server/inline-worker";
 
 export const dynamic = "force-dynamic";
 
@@ -92,6 +93,7 @@ export function POST(request: Request) {
     for (const providerId of providers) assertRemoteProviderAccess(request, providerId);
 
     const estimatedCalls = estimateProviderCalls(input, arena.rounds);
+    await ensureInlineWorker();
     const job = await repository.enqueueEvolution(input);
     return Response.json(
       { estimatedProviderCalls: estimatedCalls, job },

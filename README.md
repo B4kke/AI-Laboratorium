@@ -43,7 +43,9 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-Åpne `http://localhost:3000`. Lokale, tydelig merkede kontrollbaselines er tilgjengelige med én gang. Ekte dueller krever en konfigurert provider. Agentbibliotek og Evolution krever PostgreSQL og en worker.
+Åpne `http://localhost:3000`. Lokale, tydelig merkede kontrollbaselines er tilgjengelige med én gang. Ekte dueller krever en konfigurert provider. Agentbibliotek, benchmark og Evolution krever PostgreSQL og en worker.
+
+Lokal utvikling uten to prosesser: sett `INLINE_WORKER=true`, så plukker webappen opp køjobber selv. Modusen ignoreres i produksjon, der jobbene alltid kjøres i en egen worker.
 
 Kopier `.env.example` til `.env.local` og sett `DATABASE_URL` samt minst én provider hvis du vil bruke hele laboratoriet. Hemmeligheter skal aldri legges i Git.
 

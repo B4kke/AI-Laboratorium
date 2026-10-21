@@ -80,6 +80,9 @@ importers:
       '@ai-lab/reports':
         specifier: workspace:*
         version: link:../../packages/reports
+      '@ai-lab/worker':
+        specifier: workspace:*
+        version: link:../../packages/worker
       '@ai-sdk/react':
         specifier: ^4.0.152
         version: 4.0.152(react@19.2.8)(zod@4.4.3)
@@ -290,6 +293,27 @@ importers:
         specifier: workspace:*
         version: link:../agents
 
+  packages/worker:
+    dependencies:
+      '@ai-lab/agents':
+        specifier: workspace:*
+        version: link:../agents
+      '@ai-lab/benchmark':
+        specifier: workspace:*
+        version: link:../benchmark
+      '@ai-lab/db':
+        specifier: workspace:*
+        version: link:../db
+      '@ai-lab/domain':
+        specifier: workspace:*
+        version: link:../domain
+      '@ai-lab/evolution':
+        specifier: workspace:*
+        version: link:../evolution
+      '@ai-lab/providers':
+        specifier: workspace:*
+        version: link:../providers
+
   workers/runner:
     dependencies:
       '@ai-lab/agents':
@@ -310,6 +334,9 @@ importers:
       '@ai-lab/providers':
         specifier: workspace:*
         version: link:../../packages/providers
+      '@ai-lab/worker':
+        specifier: workspace:*
+        version: link:../../packages/worker
 
 packages:
 

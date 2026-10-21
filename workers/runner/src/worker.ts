@@ -2,8 +2,7 @@ import {
   createLaboratoryRepository,
   ensureRepositorySchema,
 } from "@ai-lab/db";
-
-import { createJobRunner } from "./job-runner";
+import { createJobRunner } from "@ai-lab/worker";
 
 const workerId = `runner-${process.pid}-${crypto.randomUUID()}`;
 

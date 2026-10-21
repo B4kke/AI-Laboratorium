@@ -19,6 +19,7 @@
     "@ai-lab/evolution": "workspace:*",
     "@ai-lab/providers": "workspace:*",
     "@ai-lab/reports": "workspace:*",
+    "@ai-lab/worker": "workspace:*",
     "@ai-sdk/react": "^4.0.152",
     "@hookform/resolvers": "^5.9.1",
     "@streamdown/cjk": "^1.0.3",

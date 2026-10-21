@@ -14,6 +14,7 @@
     "@ai-lab/db": "workspace:*",
     "@ai-lab/domain": "workspace:*",
     "@ai-lab/evolution": "workspace:*",
-    "@ai-lab/providers": "workspace:*"
+    "@ai-lab/providers": "workspace:*",
+    "@ai-lab/worker": "workspace:*"
   }
 }

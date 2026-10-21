@@ -13,6 +13,7 @@ import {
   assertLaboratoryAccess,
   assertRemoteProviderAccess,
 } from "@/lib/server/provider-access";
+import { ensureInlineWorker } from "@/lib/server/inline-worker";
 import { resolveBenchmarkAgentSnapshots } from "@/lib/server/saved-agents";
 
 export const dynamic = "force-dynamic";
@@ -66,6 +67,7 @@ export function POST(request: Request) {
     });
 
     const repository = await getLaboratoryRepository();
+    await ensureInlineWorker();
     const job = await repository.enqueueBenchmark(benchmarkRequest);
     return Response.json(
       {
