@@ -145,7 +145,7 @@ const BenchmarkProgressSchema = z.object({
 
 type ArenaDesignerForm = z.infer<typeof ArenaDesignerFormSchema>;
 
-type PlaygroundProps = { initialArenas: readonly ArenaSpec[] };
+type PlaygroundProps = { initialArenas: readonly ArenaSpec[]; inShell?: boolean };
 
 function authorizationHeaders(token: string): Record<string, string> {
   return token.length === 0 ? {} : { Authorization: `Bearer ${token}` };
@@ -203,7 +203,7 @@ function parseDuelStreamMessage(data: string) {
   }
 }
 
-export function Playground({ initialArenas }: PlaygroundProps) {
+export function Playground({ initialArenas, inShell = false }: PlaygroundProps) {
   const [mode, setMode] = useState<"duel" | "evolution">("duel");
   const [arenas, setArenas] = useState<readonly ArenaSpec[]>(initialArenas);
   const [arenaId, setArenaId] = useState(initialArenas[0]?.id ?? "fangens-dilemma");
@@ -867,43 +867,45 @@ export function Playground({ initialArenas }: PlaygroundProps) {
 
   return (
     <div className="min-h-screen">
-      <header className="sticky top-0 z-40 border-b border-white/7 bg-[#080a10]/82 backdrop-blur-xl">
-        <div className="mx-auto flex h-16 max-w-[1720px] items-center justify-between gap-4 px-4 sm:px-6">
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="grid size-9 shrink-0 place-items-center rounded-xl border border-cyan-300/20 bg-cyan-300/[0.08] text-cyan-200">
-              <Beaker className="size-5" />
+      {!inShell && (
+        <header className="sticky top-0 z-40 border-b border-white/7 bg-[#080a10]/82 backdrop-blur-xl">
+          <div className="mx-auto flex h-16 max-w-[1720px] items-center justify-between gap-4 px-4 sm:px-6">
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="grid size-9 shrink-0 place-items-center rounded-xl border border-cyan-300/20 bg-cyan-300/[0.08] text-cyan-200">
+                <Beaker className="size-5" />
+              </div>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold tracking-tight sm:text-base">AI-Laboratorium</p>
+                <p className="hidden text-[10px] tracking-[0.16em] text-muted-foreground uppercase sm:block">Reproduserbare agenteksperimenter</p>
+              </div>
             </div>
-            <div className="min-w-0">
-              <p className="truncate text-sm font-semibold tracking-tight sm:text-base">AI-Laboratorium</p>
-              <p className="hidden text-[10px] tracking-[0.16em] text-muted-foreground uppercase sm:block">Reproduserbare agenteksperimenter</p>
+
+            <nav aria-label="Hovedvisning" className="flex rounded-lg border border-white/8 bg-white/[0.025] p-1">
+              <button
+                aria-pressed={mode === "duel"}
+                className={cn("rounded-md px-3 py-1.5 text-xs font-medium transition-colors", mode === "duel" ? "bg-white/9 text-white" : "text-muted-foreground hover:text-white")}
+                onClick={() => setMode("duel")}
+                type="button"
+              >Duell</button>
+              <button
+                aria-pressed={mode === "evolution"}
+                className={cn("rounded-md px-3 py-1.5 text-xs font-medium transition-colors", mode === "evolution" ? "bg-white/9 text-white" : "text-muted-foreground hover:text-white")}
+                onClick={() => setMode("evolution")}
+                type="button"
+              >Evolusjon</button>
+            </nav>
+
+            <div className="flex items-center gap-2">
+              <Badge variant="outline" className="hidden gap-1.5 border-emerald-300/15 text-[10px] text-emerald-200 md:flex">
+                <span className="size-1.5 rounded-full bg-emerald-300" /> {configuredCount} modellkilde{configuredCount === 1 ? "" : "r"}
+              </Badge>
+              <Button asChild size="icon-sm" variant="ghost">
+                <a aria-label="Åpne prosjektet på GitHub" href="https://github.com/B4kke/AI-Laboratorium" rel="noreferrer" target="_blank"><CodeXml /></a>
+              </Button>
             </div>
           </div>
-
-          <nav aria-label="Hovedvisning" className="flex rounded-lg border border-white/8 bg-white/[0.025] p-1">
-            <button
-              aria-pressed={mode === "duel"}
-              className={cn("rounded-md px-3 py-1.5 text-xs font-medium transition-colors", mode === "duel" ? "bg-white/9 text-white" : "text-muted-foreground hover:text-white")}
-              onClick={() => setMode("duel")}
-              type="button"
-            >Duell</button>
-            <button
-              aria-pressed={mode === "evolution"}
-              className={cn("rounded-md px-3 py-1.5 text-xs font-medium transition-colors", mode === "evolution" ? "bg-white/9 text-white" : "text-muted-foreground hover:text-white")}
-              onClick={() => setMode("evolution")}
-              type="button"
-            >Evolusjon</button>
-          </nav>
-
-          <div className="flex items-center gap-2">
-            <Badge variant="outline" className="hidden gap-1.5 border-emerald-300/15 text-[10px] text-emerald-200 md:flex">
-              <span className="size-1.5 rounded-full bg-emerald-300" /> {configuredCount} modellkilde{configuredCount === 1 ? "" : "r"}
-            </Badge>
-            <Button asChild size="icon-sm" variant="ghost">
-              <a aria-label="Åpne prosjektet på GitHub" href="https://github.com/B4kke/AI-Laboratorium" rel="noreferrer" target="_blank"><CodeXml /></a>
-            </Button>
-          </div>
-        </div>
-      </header>
+        </header>
+      )}
 
       <div className="mx-auto max-w-[1720px] px-4 py-5 sm:px-6 sm:py-7">
         {error !== null && (

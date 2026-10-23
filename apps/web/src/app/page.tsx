@@ -1,7 +1,7 @@
 import { builtInArenas } from "@ai-lab/arena";
 
-import { Playground } from "@/components/laboratory/playground";
+import { Shell } from "@/components/layout/shell";
 
 export default function Forside() {
-  return <Playground initialArenas={builtInArenas} />;
+  return <Shell />;
 }
