@@ -56,6 +56,13 @@ export type OpenAICompatibleProviderOptions = {
   random?: () => number;
   requestTimeoutMs?: number;
   sleep?: (milliseconds: number) => Promise<void>;
+  /**
+   * Dokumenterte served-aliaser: katalog-ID som etterspørres -> ID-er provideren
+   * faktisk rapporterer i svarets `model`-felt. Aliaser er eksplisitte og
+   * versjonerte per adapter; uventede avvik avslås fortsatt hardt fordi
+   * provenance og fetch-basert modelldiscovery ikke skal godta et ukjent skift.
+   */
+  servedModelAliases?: ReadonlyMap<string, readonly string[]>;
 };
 
 const modelResponseLimitBytes = 512_000;
@@ -208,6 +215,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
   readonly #random: () => number;
   readonly #requestTimeoutMs: number;
   readonly #sleep: (milliseconds: number) => Promise<void>;
+  readonly #servedModelAliases: ReadonlyMap<string, readonly string[]>;
   #consecutiveFailures = 0;
   #circuitOpenUntil = 0;
   #modelCache: { expiresAt: number; models: readonly ModelDescriptor[] } | undefined;
@@ -229,6 +237,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
     this.#random = options.random ?? Math.random;
     this.#requestTimeoutMs = options.requestTimeoutMs ?? 45_000;
     this.#sleep = options.sleep ?? ((milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)));
+    this.#servedModelAliases = options.servedModelAliases ?? new Map<string, readonly string[]>();
     this.#sdkProvider = createOpenAICompatible({
       ...(this.#apiKey === undefined ? {} : { apiKey: this.#apiKey }),
       baseURL: this.#baseUrl,
@@ -277,6 +286,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
               providerId: this.id,
               supportsStructuredOutput: capabilities.supportsStructuredOutput,
               supportsTools: capabilities.supportsTools,
+              supportsVision: capabilities.supportsVision,
             };
           });
         this.#modelCache = { expiresAt: Date.now() + 5 * 60_000, models };
@@ -306,6 +316,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
       providerId: this.id,
       supportsStructuredOutput: model.supportsStructuredOutput,
       supportsTools: model.supportsTools,
+      supportsVision: model.supportsVision,
     });
   }
 
@@ -604,7 +615,15 @@ export class OpenAICompatibleProvider implements ModelProvider {
 
   #assertModelIdentity(actual: string | undefined, expected: string) {
     if (actual === undefined) return;
-    if (normalizeModelIdForComparison(actual) === normalizeModelIdForComparison(expected)) return;
+    const normalizedActual = normalizeModelIdForComparison(actual);
+    if (normalizedActual === normalizeModelIdForComparison(expected)) return;
+    // Tollhus-monitorering: kun eksplisitt dokumenterte served-aliaser godtas.
+    // Et alias i uoverensstemmelse med katalog-ID rutes her; alt annet er et
+    // sannhetssignal om driftendring og avslås støyende fordi provenance-løftet
+    // knytter resultater til eksakte modellidentiteter.
+    for (const servedAlias of this.#servedModelAliases.get(expected) ?? []) {
+      if (normalizeModelIdForComparison(servedAlias) === normalizedActual) return;
+    }
     this.#recordFailure();
     throw new ProviderError(
       "invalid-response",

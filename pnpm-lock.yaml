@@ -173,6 +173,9 @@ importers:
       '@ai-lab/providers':
         specifier: workspace:*
         version: link:../providers
+      zod:
+        specifier: ^4.4.3
+        version: 4.4.3
 
   packages/benchmark:
     dependencies:
@@ -279,6 +282,9 @@ importers:
       '@ai-lab/domain':
         specifier: workspace:*
         version: link:../domain
+      '@ai-lab/evaluation':
+        specifier: workspace:*
+        version: link:../evaluation
       '@ai-lab/events':
         specifier: workspace:*
         version: link:../events
@@ -298,6 +304,9 @@ importers:
       '@ai-lab/agents':
         specifier: workspace:*
         version: link:../agents
+      '@ai-lab/arena':
+        specifier: workspace:*
+        version: link:../arena
       '@ai-lab/benchmark':
         specifier: workspace:*
         version: link:../benchmark

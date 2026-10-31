@@ -13,6 +13,7 @@ import {
   type EventEnvelope,
 } from "@ai-lab/domain";
 import { createEvent } from "@ai-lab/events";
+import { resolveArenaById } from "./plugin-catalog";
 import {
   type ConversationMessage,
   type DecisionRequest,
@@ -20,7 +21,6 @@ import {
   type ProviderRegistry,
 } from "@ai-lab/providers";
 
-import { getBuiltInArena } from "./builtins";
 import { fingerprint } from "./fingerprint";
 import { assertValidArenaSpec } from "./validation";
 
@@ -35,7 +35,8 @@ function resolveArena(request: DuelRequest): ArenaSpec {
   if (request.arenaSpec !== undefined) {
     return assertValidArenaSpec(request.arenaSpec);
   }
-  const arena = request.arenaId === undefined ? undefined : getBuiltInArena(request.arenaId);
+  const arena =
+    request.arenaId === undefined ? undefined : resolveArenaById(request.arenaId);
   if (arena === undefined) {
     throw new Error(`Ukjent arena: ${request.arenaId ?? "ingen"}`);
   }
@@ -248,6 +249,12 @@ export async function runDuel(
         decision.usage.totalTokens ??
         (decision.usage.inputTokens ?? 0) + (decision.usage.outputTokens ?? 0);
       const trace = decision.trace;
+      addEvent({
+        actorId: agent.id,
+        agent,
+        payload: { actorName: agent.name, round, trace },
+        type: "agent.decided",
+      });
       if (trace.message.length > 0) {
         conversationHistory.push({
           message: trace.message,
@@ -268,8 +275,6 @@ export async function runDuel(
       traceA = await decideFor(agentA, providerA, "a");
     }
 
-    addEvent({ actorId: agentA.id, agent: agentA, payload: { actorName: agentA.name, round, trace: traceA }, type: "agent.decided" });
-    addEvent({ actorId: agentB.id, agent: agentB, payload: { actorName: agentB.name, round, trace: traceB }, type: "agent.decided" });
     const actionA = arena.actions.find(({ id }) => id === traceA.actionId);
     const actionB = arena.actions.find(({ id }) => id === traceB.actionId);
     if (actionA === undefined || actionB === undefined) {

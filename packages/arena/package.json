@@ -8,6 +8,7 @@
   "dependencies": {
     "@ai-lab/domain": "workspace:*",
     "@ai-lab/events": "workspace:*",
-    "@ai-lab/providers": "workspace:*"
+    "@ai-lab/providers": "workspace:*",
+    "zod": "^4.4.3"
   }
 }

@@ -5,6 +5,7 @@ import {
   DecisionTraceSchema,
   DuelRequestSchema,
   MemoryWriteCandidateSchema,
+  ProviderSnapshotSchema,
   schemaVersion,
 } from "./schemas";
 
@@ -36,6 +37,23 @@ const validArena = {
   title: "Ressursvalget",
   version: "1.0.0",
 };
+
+describe("ProviderSnapshotSchema", () => {
+  it("leser eldre snapshots uten vision-felt som tekstmodeller", () => {
+    const snapshot = ProviderSnapshotSchema.parse({
+      capturedAt: "2026-10-24T00:00:00.000Z",
+      endpointFamily: "chat-completions",
+      freeClassification: "unknown",
+      id: "provider_legacy_model",
+      modelId: "legacy-model",
+      providerId: "nvidia-nim",
+      supportsStructuredOutput: true,
+      supportsTools: true,
+    });
+
+    expect(snapshot.supportsVision).toBe(false);
+  });
+});
 
 describe("ArenaSpecSchema", () => {
   it("godtar en begrenset og versjonert arena", () => {

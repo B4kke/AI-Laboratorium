@@ -1,4 +1,4 @@
-import { getBuiltInArena, runDuel } from "@ai-lab/arena";
+import { assertValidArenaSpec, resolveArenaById, runDuel } from "@ai-lab/arena";
 import {
   BenchmarkRequestSchema,
   BenchmarkRunSchema,
@@ -61,10 +61,11 @@ function throwIfAborted(signal: AbortSignal | undefined): void {
 }
 
 function resolveArena(request: BenchmarkRequest): ArenaSpec {
-  if (request.arenaSpec !== undefined) return request.arenaSpec;
-  const arena = request.arenaId === undefined ? undefined : getBuiltInArena(request.arenaId);
+  if (request.arenaSpec !== undefined) return assertValidArenaSpec(request.arenaSpec);
+  const arena =
+    request.arenaId === undefined ? undefined : resolveArenaById(request.arenaId);
   if (arena === undefined) throw new Error(`Ukjent arena: ${request.arenaId ?? "ingen"}`);
-  return arena;
+  return assertValidArenaSpec(arena);
 }
 
 function trialSeed(seed: string, index: number): string {

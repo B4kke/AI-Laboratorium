@@ -42,11 +42,13 @@ describe("capabilities", () => {
       endpointFamily: "responses",
       supportsStructuredOutput: true,
       supportsTools: true,
+      supportsVision: false,
     });
     expect(inferModelCapabilities("opencode/muse-spark-1.3-contributor-free")).toEqual({
       endpointFamily: "responses",
       supportsStructuredOutput: true,
       supportsTools: true,
+      supportsVision: false,
     });
     expect(isResponsesOnlyModel("opencode/muse-spark-1.3")).toBe(true);
   });
@@ -63,6 +65,18 @@ describe("capabilities", () => {
       endpointFamily: "chat-completions",
       supportsStructuredOutput: true,
     });
+  });
+
+  it("merker bare NVIDIA Nemotron Super 3.5 VL med vision-input", () => {
+    expect(
+      inferModelCapabilities("nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia-nim"),
+    ).toMatchObject({ endpointFamily: "chat-completions", supportsVision: true });
+    expect(
+      inferModelCapabilities("nvidia/nemotron-3.5-lightning-30b-a3b", "nvidia-nim"),
+    ).toMatchObject({ supportsVision: false });
+    expect(
+      inferModelCapabilities("nemotron-3.5-super-vl-120b-a12b", "opencode-zen"),
+    ).toMatchObject({ supportsVision: false });
   });
 
   it("klassifiserer safety/embed/parse som ikke-kapable", () => {

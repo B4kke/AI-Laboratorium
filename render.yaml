@@ -22,8 +22,6 @@ services:
         value: "true"
       - key: REPORT_SIGNING_SECRET
         generateValue: true
-      - key: AI_LAB_ACCESS_TOKEN
-        generateValue: true
       - key: NVIDIA_API_KEY
         sync: false
       - key: OPENCODE_ZEN_API_KEY

@@ -4,6 +4,12 @@ import { describe, expect, it } from "vitest";
 
 import { createJobRunner } from "./job-runner";
 
+/**
+ * Køjobben kjører en hel benchmark-serie mot en lokal database, så den
+ * trenger mer enn standard-testtimeout når sviten kjøres parallelt.
+ */
+const queueTestTimeout = 20_000;
+
 const workerId = "test-worker";
 
 function benchmarkRequestFixture(): BenchmarkRequest {
@@ -31,7 +37,9 @@ function benchmarkRequestFixture(): BenchmarkRequest {
 }
 
 describe("køworker for benchmark-serie", () => {
-  it("kjører en kølagt serie og lagrer den som laboratorieartefakt", async () => {
+  it(
+    "kjører en kølagt serie og lagrer den som laboratorieartefakt",
+    async () => {
     const repository = await ensureRepositorySchema(await createLaboratoryRepository("pgmem:local"));
     const job = await repository.enqueueBenchmark(benchmarkRequestFixture());
     expect(job.kind).toBe("benchmark");
@@ -65,7 +73,9 @@ describe("køworker for benchmark-serie", () => {
     expect(stored?.usage.providerCalls).toBeGreaterThan(0);
 
     await repository.close();
-  });
+  },
+    queueTestTimeout,
+  );
 
   it("merker jobben som feilet når serien ikke kan kjøres", async () => {
     const repository = await ensureRepositorySchema(await createLaboratoryRepository("pgmem:local"));

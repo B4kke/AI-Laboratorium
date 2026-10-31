@@ -2,6 +2,7 @@ import {
   AgentFilePathSchema,
   AgentSnapshotSchema,
   ConfidenceIntervalSchema,
+  EntityIdSchema,
   ExperimentSchema,
   ProviderSnapshotSchema,
   RunSchema,
@@ -19,7 +20,7 @@ const FitnessVectorSchema = z
   })
   .strict();
 
-const CandidateProvenanceSchema = z
+const CandidateProvenanceV1Schema = z
   .object({
     arenaVersion: z.string().min(1),
     evaluatorVersion: z.literal("fitness-vector-v1"),
@@ -29,6 +30,32 @@ const CandidateProvenanceSchema = z
     seeds: z.array(z.string()),
   })
   .strict();
+
+const CandidateProvenanceV2Schema = z
+  .object({
+    arenaVersion: z.string().min(1),
+    evaluatorVersion: z.literal("fitness-vector-v2"),
+    genomeId: z.string().min(1),
+    modelId: z.string().min(1),
+    opponentSnapshotIds: z.array(EntityIdSchema).min(1),
+    providerId: z.enum(["mock", "nvidia-nim", "opencode-zen"]),
+    seeds: z.array(z.string()),
+  })
+  .strict()
+  .superRefine((provenance, context) => {
+    if (provenance.opponentSnapshotIds.length !== provenance.seeds.length) {
+      context.addIssue({
+        code: "custom",
+        message: "Hver evalueringseed må ha nøyaktig én motstandersnapshot-ID",
+        path: ["opponentSnapshotIds"],
+      });
+    }
+  });
+
+const CandidateProvenanceSchema = z.discriminatedUnion("evaluatorVersion", [
+  CandidateProvenanceV1Schema,
+  CandidateProvenanceV2Schema,
+]);
 
 const CandidateEvaluationSummarySchema = z
   .object({

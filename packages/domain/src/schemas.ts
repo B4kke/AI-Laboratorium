@@ -146,6 +146,7 @@ export const ProviderSnapshotSchema = z
     providerId: z.enum(["mock", "nvidia-nim", "opencode-zen"]),
     supportsStructuredOutput: z.boolean(),
     supportsTools: z.boolean(),
+    supportsVision: z.boolean().default(false),
   })
   .strict();
 

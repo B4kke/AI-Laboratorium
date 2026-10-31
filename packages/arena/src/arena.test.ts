@@ -100,6 +100,91 @@ describe("runDuel", () => {
     expect(emitted).toEqual(result.events.map((event) => `${event.sequence}:${event.type}`));
   });
 
+  it("sender første validerte beslutningsspor før neste agent er ferdig", async () => {
+    let releaseSecondDecision!: () => void;
+    let resolveFirstTrace!: () => void;
+    let secondDecisionStarted = false;
+    let secondDecisionFinished = false;
+    const secondDecisionGate = new Promise<void>((resolve) => {
+      releaseSecondDecision = resolve;
+    });
+    const firstTraceEmitted = new Promise<void>((resolve) => {
+      resolveFirstTrace = resolve;
+    });
+    const streamingProvider = {
+      captureSnapshot: async (modelId: string) => ({
+        capturedAt: new Date().toISOString(),
+        endpointFamily: "chat-completions" as const,
+        freeClassification: "confirmed-free" as const,
+        id: `provider_stream_${modelId}`,
+        modelId,
+        providerId: "opencode-zen" as const,
+        supportsStructuredOutput: true,
+        supportsTools: true,
+      }),
+      generateDecision: async (decisionRequest: {
+        actorName: string;
+        allowedActions: ReadonlyArray<{ id: string }>;
+        observation: string;
+      }) => {
+        if (decisionRequest.actorName === "Nova") {
+          secondDecisionStarted = true;
+          await secondDecisionGate;
+          secondDecisionFinished = true;
+        }
+        const actionId = decisionRequest.allowedActions[0]?.id ?? "";
+        return {
+          finishReason: "stop",
+          latencyMs: 1,
+          modelId: "streaming-free",
+          providerId: "opencode-zen" as const,
+          trace: {
+            actionId,
+            confidence: 0.8,
+            goal: "Spill etter arenaens regler.",
+            message: `${decisionRequest.actorName} har valgt.`,
+            observation: decisionRequest.observation,
+            rationale: "Dette er et kort brukerrettet beslutningsspor.",
+          },
+          usage: {},
+        };
+      },
+      id: "opencode-zen",
+    } as unknown as ModelProvider;
+
+    const duel = runDuel(
+      {
+        ...request,
+        agentA: { ...request.agentA, providerId: "opencode-zen" as const },
+        agentB: { ...request.agentB, providerId: "opencode-zen" as const },
+      },
+      new ProviderRegistry([streamingProvider]),
+      {
+        onEvent: (event) => {
+          if (event.type === "agent.decided" && event.actorId === request.agentA.id) {
+            resolveFirstTrace();
+          }
+        },
+      },
+    );
+
+    const firstTraceArrived = await Promise.race([
+      firstTraceEmitted.then(() => true),
+      new Promise<false>((resolve) => setTimeout(() => resolve(false), 100)),
+    ]);
+    const secondStillWaiting = !secondDecisionFinished;
+    releaseSecondDecision();
+    const result = await duel;
+
+    expect(firstTraceArrived).toBe(true);
+    expect(secondStillWaiting).toBe(true);
+    expect(secondDecisionStarted).toBe(true);
+    expect(secondDecisionFinished).toBe(true);
+    expect(result.events.findIndex((event) => event.type === "agent.decided")).toBeLessThan(
+      result.events.findIndex((event) => event.type === "action.accepted"),
+    );
+  });
+
   it("leverer agentens sjel og navn inn i beslutningsforespørselen", async () => {
     const completeSoul = `SOUL-START\n${"s".repeat(9_000)}\nSOUL-END`;
     const completeToolFile = `TOOLS-START\n${"f".repeat(3_000)}\nTOOLS-END`;

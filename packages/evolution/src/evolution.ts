@@ -10,7 +10,7 @@ import {
   type MutationOperator,
   type MutationProposal,
 } from "@ai-lab/agents";
-import { getBuiltInArena, runDuel, assertValidArenaSpec } from "@ai-lab/arena";
+import { resolveArenaById, runDuel, assertValidArenaSpec } from "@ai-lab/arena";
 import {
   AgentSnapshotSchema,
   DuelResultSchema,
@@ -66,19 +66,27 @@ export type CandidateEvaluation = {
   fitnessVector: FitnessVector;
   genome: GenomeSnapshot;
   losses: number;
-  provenance: {
-    arenaVersion: string;
-    evaluatorVersion: "fitness-vector-v1";
-    genomeId: EntityId;
-    modelId: string;
-    providerId: AgentSnapshot["providerId"];
-    seeds: readonly string[];
-  };
+  provenance: CandidateEvaluationProvenance;
   sampleCount: number;
   winRate: number;
   winRateInterval: ConfidenceInterval;
   wins: number;
 };
+
+type CandidateEvaluationProvenanceFields = {
+  arenaVersion: string;
+  genomeId: EntityId;
+  modelId: string;
+  providerId: AgentSnapshot["providerId"];
+  seeds: readonly string[];
+};
+
+export type CandidateEvaluationProvenance =
+  | (CandidateEvaluationProvenanceFields & { evaluatorVersion: "fitness-vector-v1" })
+  | (CandidateEvaluationProvenanceFields & {
+      evaluatorVersion: "fitness-vector-v2";
+      opponentSnapshotIds: readonly EntityId[];
+    });
 
 export type EvolutionMutation = {
   child: AgentSnapshot;
@@ -483,7 +491,7 @@ function duelStepId(input: {
   trial: number;
 }): string {
   return `${input.phase}-${compactHash(
-    `${input.runId}-${input.generationNumber}-${input.candidateSnapshotId}-${input.trial}`,
+    `fitness-vector-v2-${input.runId}-${input.generationNumber}-${input.candidateSnapshotId}-${input.trial}`,
   )}`;
 }
 
@@ -528,25 +536,65 @@ async function evaluateCandidate(input: {
   candidateIndex: number;
   evolution: EvolutionInput;
   generationNumber: number;
+  hallOfFame: readonly CandidateEvaluation[];
   population: readonly AgentSnapshot[];
   runId: EntityId;
 }): Promise<CandidateEvaluation> {
   const margins: number[] = [];
   const evidence: MutationEvidence[] = [];
+  const opponentSnapshotIds: EntityId[] = [];
   const seeds: string[] = [];
+  const activeOpponentsBySnapshotId = new Map<EntityId, AgentSnapshot>();
+  for (const opponent of input.population) {
+    if (opponent.agentId !== input.candidate.agentId) {
+      activeOpponentsBySnapshotId.set(opponent.id, opponent);
+    }
+  }
+  const historicalOpponentsBySnapshotId = new Map<EntityId, AgentSnapshot>();
+  for (const { agent: opponent } of input.hallOfFame) {
+    if (opponent.agentId !== input.candidate.agentId) {
+      historicalOpponentsBySnapshotId.set(opponent.id, opponent);
+    }
+  }
+  const activeOpponents = [...activeOpponentsBySnapshotId.values()];
+  const historicalOpponents = [...historicalOpponentsBySnapshotId.values()];
+  const opponentsBySnapshotId = new Map<EntityId, AgentSnapshot>([
+    ...activeOpponentsBySnapshotId,
+    ...historicalOpponentsBySnapshotId,
+  ]);
+  const opponents = [...opponentsBySnapshotId.values()];
+  if (opponents.length === 0) throw new Error("Evolusjonen mangler en gyldig motstander");
+  // Reserve the first side-swapped pair for a historical snapshot when one is eligible.
+  const opponentCycle = (() => {
+    if (historicalOpponents.length === 0) {
+      const offset = seededIndex(
+        `${input.evolution.seed}-g${input.generationNumber}-${input.candidate.id}-opponent-cycle`,
+        activeOpponents.length,
+      );
+      return [...activeOpponents.slice(offset), ...activeOpponents.slice(0, offset)];
+    }
+    const championIndex = seededIndex(
+      `${input.evolution.seed}-g${input.generationNumber}-${input.candidate.id}-hall-of-fame`,
+      historicalOpponents.length,
+    );
+    const champion = historicalOpponents[championIndex];
+    if (champion === undefined) throw new Error("Hall of fame mangler en gyldig motstander");
+    const otherOpponents = opponents.filter(({ id }) => id !== champion.id);
+    const offset =
+      otherOpponents.length === 0
+        ? 0
+        : seededIndex(
+            `${input.evolution.seed}-g${input.generationNumber}-${input.candidate.id}-opponent-cycle`,
+            otherOpponents.length,
+          );
+    return [champion, ...otherOpponents.slice(offset), ...otherOpponents.slice(0, offset)];
+  })();
   let wins = 0;
   let losses = 0;
   let draws = 0;
   for (let trial = 0; trial < input.evolution.trialsPerCandidate; trial += 1) {
     throwIfAborted(input.evolution.signal);
-    const opponents = input.population.filter(({ agentId }) => agentId !== input.candidate.agentId);
-    const opponent =
-      opponents[
-        seededIndex(
-          `${input.evolution.seed}-g${input.generationNumber}-c${input.candidateIndex}-pair${Math.floor(trial / 2)}`,
-          opponents.length,
-        )
-      ];
+    const opponent = opponentCycle[Math.floor(trial / 2) % opponentCycle.length];
     if (opponent === undefined) throw new Error("Evolusjonen mangler en gyldig motstander");
     const swapSides = trial % 2 === 1;
     const trialSeed = `${input.evolution.seed}-g${input.generationNumber}-c${input.candidateIndex}-t${trial}`;
@@ -558,6 +606,7 @@ async function evaluateCandidate(input: {
       trial,
     });
     seeds.push(trialSeed);
+    opponentSnapshotIds.push(opponent.id);
     const result = await runStoredDuel({
       context: {
         generationNumber: input.generationNumber,
@@ -596,9 +645,10 @@ async function evaluateCandidate(input: {
     losses,
     provenance: {
       arenaVersion: input.arena.version,
-      evaluatorVersion: "fitness-vector-v1",
+      evaluatorVersion: "fitness-vector-v2",
       genomeId: input.candidate.genome.id,
       modelId: input.candidate.modelId,
+      opponentSnapshotIds,
       providerId: input.candidate.providerId,
       seeds,
     },
@@ -710,7 +760,7 @@ async function mutateCandidate(input: {
   const operator = operatorFor(input.evolution.seed, input.generation, input.childIndex);
   const secondaryParent = operator === "crossover" ? input.secondaryParent : undefined;
   const stepId = `mutation-${compactHash(
-    `${input.runId}-${input.generation}-${input.parent.agent.id}-${input.childIndex}`,
+    `fitness-vector-v2-${input.runId}-${input.generation}-${input.parent.agent.id}-${input.childIndex}`,
   )}`;
   const stored = await input.evolution.resumeStore?.loadMutation(stepId);
   if (stored !== null && stored !== undefined) {
@@ -910,7 +960,7 @@ export function resolveEvolutionArena(input: {
   arenaSpec?: ArenaSpec | undefined;
 }): ArenaSpec {
   if (input.arenaSpec !== undefined) return assertValidArenaSpec(input.arenaSpec);
-  const arena = input.arenaId === undefined ? undefined : getBuiltInArena(input.arenaId);
+  const arena = input.arenaId === undefined ? undefined : resolveArenaById(input.arenaId);
   if (arena === undefined) throw new Error(`Ukjent evolusjonsarena: ${input.arenaId ?? "ingen"}`);
   return arena;
 }
@@ -1064,6 +1114,7 @@ export async function runEvolution(input: EvolutionInput): Promise<EvolutionResu
         candidateIndex: index,
         evolution: executionInput,
         generationNumber,
+        hallOfFame,
         population,
         runId,
       });

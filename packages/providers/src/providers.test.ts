@@ -3,6 +3,12 @@ import { describe, expect, it, vi } from "vitest";
 import { MockProvider } from "./mock";
 import { createNvidiaNimProvider } from "./nvidia";
 import { OpenAICompatibleProvider } from "./openai-compatible";
+import {
+  listScriptedBaselines,
+  resolveScriptedBaseline,
+  scriptedBaselineCatalogVersion,
+} from "./scripted-baselines";
+import type { DecisionRequest } from "./types";
 import { parseDecisionTrace } from "./utils";
 import { createOpenCodeZenProvider } from "./zen";
 
@@ -82,6 +88,35 @@ describe("providerpolicy", () => {
     });
   });
 
+  it("oppdager Nemotron Super 3.5 VL uten å anta gratisstatus", async () => {
+    const modelId = "nvidia/nemotron-3.5-super-vl-120b-a12b";
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async () =>
+      jsonResponse({ data: [{ id: modelId }], object: "list" }),
+    );
+    const unconfirmed = createNvidiaNimProvider({ fetcher });
+    const [catalogModel] = await unconfirmed.listModels();
+
+    expect(catalogModel).toMatchObject({
+      endpointFamily: "chat-completions",
+      freeClassification: "unknown",
+      id: modelId,
+      supportsStructuredOutput: true,
+      supportsTools: true,
+      supportsVision: true,
+    });
+    await expect(unconfirmed.captureSnapshot(modelId)).rejects.toThrow(/ikke eksplisitt/);
+
+    const confirmed = createNvidiaNimProvider({
+      confirmedFreeModelIds: new Set([modelId]),
+      fetcher,
+    });
+    await expect(confirmed.captureSnapshot(modelId)).resolves.toMatchObject({
+      freeClassification: "confirmed-free",
+      modelId,
+      supportsVision: true,
+    });
+  });
+
   it("fjerner utdaterte NIM-modellfamilier fra katalogen", async () => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
       jsonResponse({
@@ -97,6 +132,51 @@ describe("providerpolicy", () => {
     const models = await provider.listModels();
 
     expect(models.map(({ id }) => id)).toEqual(["nvidia/nemotron-test"]);
+  });
+
+  it("tillater dokumenterte NIM served-aliaser i identiteten", async () => {
+    const requested = "nvidia/nemotron-3.5-super-vl-120b-a12b";
+    const served = "private/nvidia/nemotron-3.5-super-120b-a12b";
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async (request) => {
+      if (request.toString().endsWith("/models")) {
+        return jsonResponse({ data: [{ id: requested }], object: "list" });
+      }
+      return jsonResponse({
+        choices: [{ finish_reason: "stop", message: { content: "Svar generert." } }],
+        model: served,
+      });
+    });
+    const provider = createNvidiaNimProvider({
+      apiKey: "test",
+      confirmedFreeModelIds: new Set([requested]),
+      fetcher,
+    });
+
+    await expect(
+      provider.generateText?.({ modelId: requested, prompt: "Svar kort.", system: "System" }),
+    ).resolves.toMatchObject({ content: "Svar generert." });
+  });
+
+  it("avslår ukjente served-identiteter enda", async () => {
+    const requested = "nvidia/nemotron-3.5-super-vl-120b-a12b";
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async (request) => {
+      if (request.toString().endsWith("/models")) {
+        return jsonResponse({ data: [{ id: requested }], object: "list" });
+      }
+      return jsonResponse({
+        choices: [{ finish_reason: "stop", message: { content: "feil identitet" } }],
+        model: "nvidia/nemotron-annet-120b",
+      });
+    });
+    const provider = createNvidiaNimProvider({
+      apiKey: "test",
+      confirmedFreeModelIds: new Set([requested]),
+      fetcher,
+    });
+
+    await expect(
+      provider.generateText?.({ modelId: requested, prompt: "Svar kort.", system: "System" }),
+    ).rejects.toThrow(/validerte snapshoten/);
   });
 
   it("halverer max_tokens og prøver igjen når provideren avviser token-grensen", async () => {
@@ -404,26 +484,79 @@ describe("beslutningsproveniens", () => {
   });
 });
 
+function mockDecisionRequest(overrides: Partial<DecisionRequest> = {}): DecisionRequest {
+  return {
+    actorName: "Astra",
+    allowedActions: [
+      { description: "Del", id: "share", label: "Del" },
+      { description: "Behold", id: "hoard", label: "Behold" },
+    ],
+    conversationHistory: [],
+    modelId: "scripted-unpredictable",
+    observation: "Runde 1, stillingen er 0–0.",
+    prompt: "Velg handling.",
+    round: 1,
+    seed: "fast-seed",
+    strategy: "unpredictable",
+    ...overrides,
+  };
+}
+
 describe("MockProvider", () => {
   it("gir samme handling for samme seed og observasjon", async () => {
     const provider = new MockProvider();
-    const request = {
-      actorName: "Astra",
-      allowedActions: [
-        { description: "Del", id: "share", label: "Del" },
-        { description: "Behold", id: "hoard", label: "Behold" },
-      ],
-      conversationHistory: [],
-      modelId: "scripted-unpredictable",
-      observation: "Runde 1, stillingen er 0–0.",
-      prompt: "Velg handling.",
-      round: 1,
-      seed: "fast-seed",
-      strategy: "unpredictable" as const,
-    };
+    const request = mockDecisionRequest();
 
     const first = await provider.generateDecision(request);
     const second = await provider.generateDecision(request);
     expect(first.trace).toEqual(second.trace);
+  });
+});
+
+describe("scripted-baseline-katalogen", () => {
+  it("har én unik, versjonert policy per modell-ID", () => {
+    expect(scriptedBaselineCatalogVersion).toBe("1.0");
+    const ids = listScriptedBaselines().map(({ id }) => id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids).toEqual([
+      "scripted-adaptive",
+      "scripted-cooperative",
+      "scripted-opportunist",
+      "scripted-risk-averse",
+      "scripted-unpredictable",
+    ]);
+    for (const baseline of listScriptedBaselines()) {
+      expect(resolveScriptedBaseline(baseline.id)).toEqual(baseline);
+    }
+    expect(resolveScriptedBaseline("scripted-ukjent")).toBeUndefined();
+  });
+
+  it("eksponerer nøyaktig katalogen gjennom listModels", async () => {
+    const models = await new MockProvider().listModels();
+    expect(models.map(({ id }) => id)).toEqual(
+      listScriptedBaselines().map(({ id }) => id),
+    );
+    expect(models.every(({ endpointFamily }) => endpointFamily === "local-scripted")).toBe(true);
+  });
+
+  it("lar modell-ID være autoritativ fremfor request.strategy", async () => {
+    const provider = new MockProvider();
+
+    const cooperative = await provider.generateDecision(
+      mockDecisionRequest({ modelId: "scripted-cooperative", strategy: "opportunist" }),
+    );
+    expect(cooperative.trace.actionId).toBe("share");
+
+    const opportunist = await provider.generateDecision(
+      mockDecisionRequest({ modelId: "scripted-opportunist", strategy: "cooperative" }),
+    );
+    expect(opportunist.trace.actionId).toBe("hoard");
+  });
+
+  it("faller tilbake til strategien for en ukjent mock-modell", async () => {
+    const result = await new MockProvider().generateDecision(
+      mockDecisionRequest({ modelId: "egen-mock", strategy: "cooperative" }),
+    );
+    expect(result.trace.actionId).toBe("share");
   });
 });

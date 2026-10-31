@@ -38,6 +38,7 @@ class DeterministicProvider implements ModelProvider {
       providerId: this.id,
       supportsStructuredOutput: true,
       supportsTools: false,
+      supportsVision: false,
     });
   }
 
@@ -55,6 +56,7 @@ class DeterministicProvider implements ModelProvider {
         providerId: this.id,
         supportsStructuredOutput: true,
         supportsTools: false,
+        supportsVision: false,
       },
     ];
   }

@@ -24,15 +24,15 @@ export default defineConfig({
   },
   webServer: {
     command: "pnpm --filter @ai-lab/web dev --hostname 127.0.0.1",
-    // E2E kjører i åpen lokal modus. Produksjon/preview beholder secrets fra
-    // miljøet, men testene skal ikke trenge AI_LAB_ACCESS_TOKEN eller Postgres.
+    // E2E kjører i åpen lokal modus uten Postgres. Produksjon/preview beholder
+    // secrets fra miljøet.
     env: {
-      AI_LAB_ACCESS_TOKEN: "",
       DATABASE_URL: "",
     },
     reuseExistingServer: process.env.CI !== "true",
     timeout: 120_000,
     url: "http://127.0.0.1:3000",
   },
-  workers: process.env.CI === "true" ? 1 : undefined,
+  // Unngå at parallelle browser-kontekster overskrider API-ets kataloggrense.
+  workers: 1,
 });

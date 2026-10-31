@@ -39,6 +39,8 @@ NVIDIA NIM documentation also exposes OpenAI-compatible endpoints such as `/v1/c
 
 Do not hardcode a permanent list of free models. Store a provider snapshot when an experiment starts because availability and terms can change.
 
+[`nvidia/nemotron-3.5-super-vl-120b-a12b`](https://build.nvidia.com/nvidia/nemotron-3.5-super-vl-120b-a12b) is discovered from the runtime catalog and marked with vision-input capability. NVIDIA's model catalog does not establish pricing: in free-only mode the model remains unavailable until the exact ID has been confirmed for the account and added to `NVIDIA_CONFIRMED_FREE_MODELS`. The current arena request contract is text-only, so this capability does not imply that image/video input is already exposed in the Playground.
+
 Initial adapter goals:
 
 - model discovery
@@ -83,6 +85,24 @@ Fallback among models satisfying required capabilities.
 
 ### Comparison
 Pin different agents/roles to different models for controlled experiments.
+
+## Scripted baselines
+
+Lokale kontrollmotstandere er ikke løse strenger i UI eller tester. De er en
+deklarativ, versjonert katalog i `packages/providers/src/scripted-baselines.ts`:
+
+- hver baseline har `id` (modell-ID), `displayName`, `description` og `policy`
+- `policy` er en av de eksisterende `AgentStrategy`-verdiene
+- katalogen valideres med Zod og avviser duplikate ID-er ved modullasting
+- `MockProvider.listModels()` eksponerer nøyaktig katalogen
+
+Modell-ID-en er autoritativ: en agent lagret med `scripted-opportunist` spiller
+opportunistisk selv om agentens `strategy`-felt skulle være noe annet. Ukjente
+mock-modell-ID-er faller tilbake til `strategy`, slik at egendefinerte
+testdobbelt-baselines fortsatt kan styres per agent. Baseline-katalogen er
+deterministisk, gratis og bruker ingen ekstern kvote. Den er ikke en
+evolusjonskandidat; den brukes som merket kontroll, benchmark-motpart og
+testfixture.
 
 ## Model snapshot
 

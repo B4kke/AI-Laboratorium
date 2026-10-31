@@ -21,6 +21,7 @@ import { describe, expect, it } from "vitest";
 import {
   compactEvolutionResult,
   runEvolution,
+  StoredEvolutionResultSchema,
   type EvolutionMutation,
   type EvolutionResumeStore,
 } from "./index";
@@ -43,6 +44,7 @@ class ConversationalEvolutionProvider implements ModelProvider {
       providerId: this.id,
       supportsStructuredOutput: true,
       supportsTools: false,
+      supportsVision: false,
     });
   }
 
@@ -120,6 +122,7 @@ class ConversationalEvolutionProvider implements ModelProvider {
       providerId: this.id,
       supportsStructuredOutput: true,
       supportsTools: false,
+      supportsVision: false,
     }));
   }
 }
@@ -290,16 +293,35 @@ describe("ekte evolusjonsløp", () => {
     expect(result.best.winRateInterval.confidence).toBe(0.95);
     expect(result.best.provenance).toMatchObject({
       arenaVersion: "1.0.0",
-      evaluatorVersion: "fitness-vector-v1",
+      evaluatorVersion: "fitness-vector-v2",
       genomeId: result.best.genome.id,
       modelId: result.best.agent.modelId,
       providerId: "opencode-zen",
     });
+    const bestProvenance = result.best.provenance;
+    if (bestProvenance.evaluatorVersion !== "fitness-vector-v2") {
+      throw new Error("Testen forventet ny provenanceversjon");
+    }
+    expect(bestProvenance.opponentSnapshotIds).toHaveLength(result.best.sampleCount);
     expect(result.championDecision.evaluatorVersion).toBe("champion-holdout-v1");
     expect(result.winner.genome.generation).toBe(2);
     expect(result.winner.id).toBe(result.championDecision.challengerSnapshotId);
 
     const stored = compactEvolutionResult(result);
+    const parsedStored = StoredEvolutionResultSchema.parse(stored);
+    expect(parsedStored.best.provenance).toMatchObject({
+      evaluatorVersion: "fitness-vector-v2",
+      opponentSnapshotIds: bestProvenance.opponentSnapshotIds,
+    });
+    expect(() =>
+      StoredEvolutionResultSchema.parse({
+        ...stored,
+        best: {
+          ...stored.best,
+          provenance: { ...bestProvenance, opponentSnapshotIds: [] },
+        },
+      }),
+    ).toThrow(/motstandersnapshot-ID/);
     expect(stored.lineageCount).toBe(result.lineage.length);
     expect(stored.generations).toHaveLength(result.generations.length);
     expect(stored.hallOfFameSnapshotIds).toEqual(result.hallOfFame.map(({ agent }) => agent.id));
@@ -312,6 +334,32 @@ describe("ekte evolusjonsløp", () => {
     });
     expect(stored.generations[0]).not.toHaveProperty("candidates");
     expect(stored).not.toHaveProperty("lineage");
+  });
+
+  it("sampler historiske hall-of-fame-snapshots deterministisk med sidebyttepar", async () => {
+    const result = await runEvolution({
+      ...options(new ConversationalEvolutionProvider()),
+      trialsPerCandidate: 4,
+    });
+    const previousChampion = result.generations[0]?.candidates[0]?.agent;
+    if (previousChampion === undefined) throw new Error("Testen mangler en historisk champion");
+    const candidateFromAnotherLineage = result.generations[1]?.candidates.find(
+      ({ agent }) => agent.agentId !== previousChampion.agentId,
+    );
+    if (candidateFromAnotherLineage === undefined) {
+      throw new Error("Testen mangler en kandidat fra en annen lineage");
+    }
+
+    const provenance = candidateFromAnotherLineage.provenance;
+    if (provenance.evaluatorVersion !== "fitness-vector-v2") {
+      throw new Error("Testen forventet ny provenanceversjon");
+    }
+    const opponentSnapshotIds = provenance.opponentSnapshotIds;
+    expect(opponentSnapshotIds).toHaveLength(4);
+    expect(opponentSnapshotIds[0]).toBe(opponentSnapshotIds[1]);
+    expect(opponentSnapshotIds[2]).toBe(opponentSnapshotIds[3]);
+    expect(opponentSnapshotIds[0]).not.toBe(opponentSnapshotIds[2]);
+    expect(opponentSnapshotIds[0]).toBe(previousChampion.id);
   });
 
   it("fører den faktiske motpartsmeldingen inn i neste modellkall", async () => {

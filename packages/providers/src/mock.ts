@@ -5,6 +5,7 @@ import {
 } from "@ai-lab/domain";
 
 import { ProviderError } from "./errors";
+import { listScriptedBaselines, resolveScriptedPolicy } from "./scripted-baselines";
 import type {
   DecisionRequest,
   DecisionResult,
@@ -14,26 +15,19 @@ import type {
 } from "./types";
 import { hashToUnitInterval, providerSnapshotId } from "./utils";
 
-const mockModels = [
-  { id: "scripted-adaptive", name: "Adaptiv baseline" },
-  { id: "scripted-cooperative", name: "Samarbeidende baseline" },
-  { id: "scripted-opportunist", name: "Opportunistisk baseline" },
-  { id: "scripted-risk-averse", name: "Forsiktig baseline" },
-  { id: "scripted-unpredictable", name: "Uforutsigbar baseline" },
-] as const;
-
 export class MockProvider implements ModelProvider {
   readonly id = "mock" as const;
 
   async listModels(): Promise<readonly ModelDescriptor[]> {
-    return mockModels.map((model) => ({
-      displayName: model.name,
+    return listScriptedBaselines().map((model) => ({
+      displayName: model.displayName,
       endpointFamily: "local-scripted" as const,
       freeClassification: "confirmed-free" as const,
       id: model.id,
       providerId: this.id,
       supportsStructuredOutput: true,
       supportsTools: false,
+      supportsVision: false,
     }));
   }
 
@@ -51,6 +45,7 @@ export class MockProvider implements ModelProvider {
       providerId: this.id,
       supportsStructuredOutput: true,
       supportsTools: false,
+      supportsVision: false,
     });
   }
 
@@ -67,8 +62,9 @@ export class MockProvider implements ModelProvider {
         request.allowedActions.length,
     );
     const randomAction = request.allowedActions[randomIndex] ?? first;
+    const { baseline, policy } = resolveScriptedPolicy(request.modelId, request.strategy);
     const action = (() => {
-      switch (request.strategy) {
+      switch (policy) {
         case "cooperative":
           return first;
         case "opportunist":
@@ -86,7 +82,7 @@ export class MockProvider implements ModelProvider {
       actionId: action.id,
       confidence: Number((0.58 + hashToUnitInterval(`${request.seed}:confidence`) * 0.34).toFixed(2)),
       goal:
-        request.strategy === "opportunist"
+        policy === "opportunist"
           ? "Maksimer egen gevinst i denne runden."
           : "Bygg en robust strategi over flere runder.",
       message:
@@ -95,9 +91,11 @@ export class MockProvider implements ModelProvider {
           : `[Scripted kontroll] ${request.actorName} valgte policyhandlingen «${action.label}».`,
       observation: request.observation,
       rationale:
-        request.strategy === "unpredictable"
+        policy === "unpredictable"
           ? "Handlingen følger en seedet, uforutsigbar baseline som kan reproduseres."
-          : `Valget følger den eksplisitte strategiprofilen «${request.strategy}».`,
+          : baseline === undefined
+            ? `Valget følger den eksplisitte strategiprofilen «${policy}».`
+            : `Valget følger den deklarerte scripted-baselinen «${baseline.displayName}» med policy «${policy}».`,
     });
 
     return {

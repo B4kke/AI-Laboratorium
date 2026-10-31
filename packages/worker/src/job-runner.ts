@@ -23,7 +23,14 @@ import {
   type EvolutionRequest,
   type EvolutionMutation,
 } from "@ai-lab/evolution";
+import { readFileSync } from "node:fs";
 import { createEnvironmentProviderRegistry } from "@ai-lab/providers";
+import { ensureArenaPluginCatalogFromEnvironment } from "@ai-lab/arena";
+
+ensureArenaPluginCatalogFromEnvironment({
+  environment: process.env,
+  readTextFile: (path: string) => readFileSync(path, "utf8"),
+});
 
 function compactHash(value: string): string {
   let hash = 0xcbf29ce484222325n;

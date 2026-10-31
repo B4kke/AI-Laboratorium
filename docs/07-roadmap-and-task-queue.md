@@ -398,6 +398,38 @@ Følgende er implementert i kode, men skal fortsatt skilles fra produksjonsverif
 
 Automatiserte tester bruker en fake remote provider og beviser at modellgenerert SOUL/minne påvirker nye snapshots uten å bruke ekstern kvote. En produksjonssmoke med ekte provider-nøkkel, faktisk PostgreSQL og deployet worker må gjennomføres før funksjonen kalles produksjonsklar. Bredere hall-of-fame-sampling, miljøperturbasjon og distribuert provider-rateplanlegging står fortsatt igjen fra den fulle P1/P2-planen.
 
+### Implementasjonsbevis per 2026-10-24 — Plugin-arena-katalog som ren data
+
+- **Plugin-seam:** `packages/arena/src/plugin-catalog.ts` inneholder registry (Map id→ArenaSpec), pure parser `parseArenaPluginCatalog` (Zod, maks 32 entries / 256 kB totalt / 14 kB per entry), resolver `resolveArenaById` (innebygd vinner ved ID-kollisjon), `registerArenaPluginCatalog` (fail-fast ved duplikat), `clearArenaPluginCatalog`, `getArenaCatalogProvenance`. Proveniens (`catalogVersion`) holdes utenfor `ArenaSpec` — ingen endring av `ArenaSpec`/`DuelRequest`/`DuelResult`-schemas.
+- **Oppløsningssteder byttet til resolver:** `packages/arena/src/engine.ts`, `packages/evolution/src/evolution.ts` (`resolveEvolutionArena`), `packages/benchmark/src/engine.ts` (med `assertValidArenaSpec` også på ID-stien), `apps/web/src/app/api/evolution/route.ts`, `apps/web/src/app/api/duels/route.ts`, `apps/web/src/app/api/duels/stream/route.ts`, `apps/web/src/app/api/benchmarks/route.ts`.
+- **UI får katalogen fra serveren:** `apps/web/src/app/page.tsx` henter `getArenaCatalogSnapshot()` (`apps/web/src/lib/server/arena-catalog.ts` = innebygde + registrerte plugin-arenaer) og sender listen til `Shell`/`Playground`. Klienten slår ikke lenger opp i katalogen selv; Evolution sender alltid full `arenaSpec` og serveren validerer den. Plugin-arenaer er dermed synlige i arena-velgeren uten at klientbundelen kjenner registret.
+- **Runtime-glue:** `ARENA_PLUGIN_CATALOG` env-var (filsti til JSON) lastes fail-fast ved oppstart i `apps/web/src/lib/server/providers.ts` og `packages/worker/src/job-runner.ts` via `ensureArenaPluginCatalogFromEnvironment`. Env unset = dagens oppførsel.
+- **Dokumentert:** `.env.example` har `ARENA_PLUGIN_CATALOG` med format og grenser.
+- **Bevis:** `packages/arena/src/plugin-catalog.test.ts` (11 tester: registrering, kollisjon, duplikat, clear, parse-grenser, ukjent id, innebygd-først) og `apps/web/src/lib/server/arena-catalog.test.ts` (3 tester: innebygde, plugin synlig i snapshot, kollisjonspolicy). Full `pnpm typecheck`, `pnpm test` (19 filer, 130 tester), `pnpm lint`, `pnpm build` grønne. `git diff --check` rent. Ingen produksjons-smoke med database/worker er utført.
+
+### Implementasjonsbevis per 2026-10-31 — Baseline-sammenligning synlig i produktet
+
+- **Ren visningsmodell:** `apps/web/src/lib/baseline-verdict.ts` holder all logikk (navn på baseline/utfordrer, intervaller som tekst, overskrift, forklaring) utenfor komponenten. `baselineVerdictView()` returnerer `null` når ingen part i serien er scriptet, så UI ikke trenger å gjette.
+- **Komponent:** `apps/web/src/components/laboratory/baseline-verdict.tsx` rendrer blokka i «Etter duellen»-panelet (`duel-actions.tsx`) med fargekodet utfall, norsk forklaring av nullhypotesen («intervall krysser 50 % → øk antall dueller») og tydelig merking av at en scriptet baseline er en kontroll, ikke en AI-agent. Mobil-først: flytende tekst, ingen horisontal tabell.
+- **Byggeoppsett:** `@ai-lab/evaluation` lagt til i `transpilePackages` i `apps/web/next.config.ts` (pakken er ren TS uten node-avhengigheter).
+- **Testflak:** `packages/worker/src/job-runner.test.ts` fikk eksplisitt 20 s timeout på DB-benchmarkserien, slik at kjøjobben ikke flaker under parallell svitekjøring.
+- **Bevis:** `apps/web/src/lib/baseline-verdict.test.ts` (5 tester: navnbytte, seiers-/tapsvurdering, «for lite data», ingen scriptet part, enkelt/entall). Full `pnpm typecheck`, `pnpm test` (22 filer, 153 tester), `pnpm lint`, `pnpm build` grønne. Playwright `mobile-chrome` (Pixel 5) og `chromium` kjører grønt etter endringen: ingen horisontal overløp, ingen konsollfeil, designer → forhåndsvisning → duell fungerer. `git diff --check` rent. Blokka vises bare i «Etter duellen» når en benchmark-serie faktisk har kjørt mot en scriptet baseline; den krever derfor database + worker og er ikke dekket av e2e.
+
+### Implementasjonsbevis per 2026-10-28 — Baseline-sammenligning i evalueringen
+
+- **Ny modul:** `packages/evaluation/src/baseline.ts` med `compareAgainstBaseline(evaluation, baselineSide)` (eksplisitt oppgitt baseline-side), `compareBenchmarkRunAgainstBaseline(run)` (oppdaging fra provider-snapshots i selve resultatet) og `isScriptedProviderSnapshot(snapshot)`.
+- **Regel:** nullhypotesen er 50 % seiersrate. `beats-baseline`/`loses-to-baseline` krever at 95 %-intervallet holder seg på én side av 0.5. Små utvalg gir alltid `inconclusive` med utvalgsstørrelsen synlig.
+- **Rapport:** `packages/reports/src/benchmark-report.ts` rendrer en «Baselinesammenligning»-seksjon i HTML og PDF når serien faktisk ble kjørt mot en scriptet baseline. Seksjonen utelates når ingen, eller begge, parter er scriptede. Signert JSON-rapport er uendret — analysen er derivert fra det signerte løpet.
+- **Bevis:** `packages/evaluation/src/baseline.test.ts` (11 tester) og `packages/reports/src/benchmark-report.test.ts` (3 tester). Full `pnpm typecheck`, `pnpm test` (21 filer, 148 tester), `pnpm lint`, `pnpm build` grønne. `git diff --check` rent.
+- **Grenser:** sammenligningen er per benchmark-run og per arena; det finnes ingen cross-run baseline-historikk ennå, og Evolusjonsrapporten slår fortsatt ikke sammenligningen med scriptet baseline.
+
+### Implementasjonsbevis per 2026-10-25 — Scripted baseline SDK
+
+- **Deklarativ katalog:** `packages/providers/src/scripted-baselines.ts` definerer de fem lokale kontrollbaselinene med `id`, `displayName`, `description` og `policy` (eksisterende `AgentStrategy`). Katalogen er versjonert (`scriptedBaselineCatalogVersion = "1.0"`), Zod-validert og avviser duplikate ID-er ved modullasting.
+- **Én resolver:** `resolveScriptedBaseline(modelId)` og `resolveScriptedPolicy(modelId, fallback)` er eneste oppslag. `MockProvider.listModels()` og `generateDecision()` bruker katalogen; modell-ID-en er autoritativ for kjente baselines. Ukjente mock-ID-er faller tilbake til agentens `strategy`, så egendefinerte testdobbelt-baselines fortsatt virker.
+- **Ingen kontraktsendring:** `ProviderId`, `AgentConfiguration`, `DuelResult` og `ArenaSpec` er uendret. Scripted baselines er fortsatt ikke evolusjonskandidater.
+- **Bevis:** `packages/providers/src/providers.test.ts` dekker katalogintegritet, `listModels`-eksponering, at modell-ID vinner over `strategy`, og fallback for ukjent modell (4 nye tester). Full `pnpm typecheck`, `pnpm test` (19 filer, 134 tester), `pnpm lint`, `pnpm build` grønne. `git diff --check` rent.
+
 ### TASK-001 — Bootstrap project
 
 Create monorepo skeleton and CI. No elaborate UI yet.
@@ -498,6 +530,20 @@ Verify Playground and live duel at narrow viewport, touch behavior and no overfl
 - **API:** `POST /api/reports/evolution` eksporterer PDF, HTML og JSON. Beviset utstedes på nytt hver gang jobbstatus leses, og et bevis for et duellresultat åpner ikke en evolusjonsrapport (og motsatt).
 - **UI:** Evolusjonspanelet får eksportknapper ved siden av champion-merket når et løp er fullført.
 - **Bevis:** `pnpm verify` grønn (110 vitest-tester) og `pnpm test:e2e` grønn for desktop og mobil.
+
+### Implementasjonsbevis per 2026-10-24 — Live decision traces og Nemotron Super VL
+
+- **Live beslutningsspor:** Duel-motoren legger til `agent.decided` umiddelbart etter at hvert spor er validert. Den eksisterende SSE-ruten og UI-et viser dermed første agents spor mens neste modellkall fortsatt pågår. Strømmen inneholder ikke delvis JSON, token-for-token output eller privat resonnering; sporet er den eksplisitte, brukerrettede trace-kontrakten.
+- **Reproduserbarhet:** Hendelsene får sekvensnummer ved opprettelse og følger den seedede agentrekkefølgen. Ny test holder motstanderens modellkall blokkert og beviser at første validerte trace allerede er sendt.
+- **NVIDIA Nemotron Super 3.5 VL:** `nvidia/nemotron-3.5-super-vl-120b-a12b` oppdages via NIM-katalogen. `supportsVision` lagres i provider-snapshot, vises ved modellvalg og er bakoverkompatibelt `false` for gamle snapshots. Ukjent gratisstatus forblir blokkert i free-only-modus inntil eksakt ID er bekreftet i `NVIDIA_CONFIRMED_FREE_MODELS`. Arena-input er fortsatt tekstbasert; bilde/video er ikke koblet til request-kontrakten.
+- **Bevis:** `pnpm verify` grønn (17 testfiler, 113 tester, produksjonsbuild). `pnpm exec playwright test e2e/laboratory.spec.ts e2e/mobile.spec.ts --workers=1` grønn (3 passert, 1 forventet skip). Standard parallel E2E ble ikke bekreftet etter at en fire-worker-kjøring traff `/api/providers` sin samtidighetsgrense; Playwright er derfor konfigurert med én worker, tilsvarende den beståtte kjøringen. `pnpm lint` passerte etter konfigendringen.
+
+### Implementasjonsbevis per 2026-10-24 — Hall-of-fame-motstandere i evolusjon
+
+- **Motstandersampling:** Hver kandidat møter fortsatt andre aktive snapshots, og kan i tillegg møte beste immutable snapshot fra tidligere fullførte generasjoner. Egen agentidentitet utelates, duplikate snapshot-ID-er fjernes, og første sidebyttede par prioriterer en seed-valgt historisk champion når den er en lovlig motstander. Videre par går deterministisk gjennom resten av poolen.
+- **Proveniens og resume:** `fitness-vector-v2` lagrer motstandersnapshot-ID-er i samme rekkefølge som trial-seeds og validerer at listene har lik lengde. `fitness-vector-v1` godtas fortsatt ved lesing av eldre resultater. Duel- og mutasjonssteg har evaluatorversjon i sine deterministiske ID-er slik at gjenopptak ikke gjenbruker mellomresultater fra den gamle matchup-policyen.
+- **Avgrensning:** Hall of fame er begrenset til beste snapshots fra dette løpet. Persistente cross-run-arkiver, faste scripted adversaries, skjulte evaluatoragenter og miljøperturbasjon gjenstår.
+- **Bevis:** `pnpm test` grønn (17 testfiler, 114 tester); målrettet evolusjons-/rapporttest etter provenance-validering grønn (2 filer, 12 tester); `pnpm lint` og `pnpm build` grønne. Evolusjons- og web-typecheck passerer separat; øvrige workspace-typechecks passerte i aggregert kjøring, som traff timeout mens web-typecheck fortsatt kjørte. Ingen produksjons-smoke med database/worker er utført.
 
 ## Do not start yet
 

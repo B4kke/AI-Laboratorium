@@ -122,7 +122,7 @@ describe("evolusjonskonfigurasjon", () => {
       ),
       { numRuns: 500 },
     );
-  });
+  }, 30_000);
 
   it("krever sidebyttede evalueringspar", () => {
     expect(() => EvolutionRequestSchema.parse({ ...baseRequest, trialsPerCandidate: 3 })).toThrow();

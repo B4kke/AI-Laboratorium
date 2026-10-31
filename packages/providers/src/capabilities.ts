@@ -4,11 +4,16 @@ export type InferredCapabilities = {
   endpointFamily: ProviderSnapshot["endpointFamily"];
   supportsStructuredOutput: boolean;
   supportsTools: boolean;
+  supportsVision: boolean;
 };
 
 export type CapabilityProviderId = ProviderSnapshot["providerId"];
 
-/** Fjern `opencode/`-prefiks for direkte OpenCode-kall. API-et forventer bar ID. */
+/**
+ * Fjern `opencode/`-prefiks for direkte OpenCode-kall. API-et forventer bar ID.
+ * `private/` er NVIDIA NIMs interne dekoreringsprefiks på svarets `model`-felt
+ * og fjernes generisk så identitetssammenligning ikke skal feile på dekorasjon.
+ */
 export function stripProviderPrefix(modelId: string): string {
   const trimmed = modelId.trim();
   const slash = trimmed.indexOf("/");
@@ -16,7 +21,7 @@ export function stripProviderPrefix(modelId: string): string {
     const prefix = trimmed.slice(0, slash).toLowerCase();
     if (prefix === "opencode") return trimmed.slice(slash + 1);
   }
-  return trimmed;
+  return trimmed.replace(/^private\//i, "");
 }
 
 export function normalizeModelIdForComparison(modelId: string): string {
@@ -67,11 +72,14 @@ export function inferModelCapabilities(
   modelId: string,
   providerId: CapabilityProviderId = "opencode-zen",
 ): InferredCapabilities {
+  const supportsVision =
+    providerId === "nvidia-nim" && /nemotron-3\.5-super-vl-120b-a12b/i.test(modelId);
   if (isResponsesModel(modelId, providerId)) {
     return {
       endpointFamily: "responses",
       supportsStructuredOutput: true,
       supportsTools: true,
+      supportsVision,
     };
   }
   if (isNonChatModel(modelId)) {
@@ -79,11 +87,13 @@ export function inferModelCapabilities(
       endpointFamily: "chat-completions",
       supportsStructuredOutput: false,
       supportsTools: false,
+      supportsVision,
     };
   }
   return {
     endpointFamily: "chat-completions",
     supportsStructuredOutput: true,
     supportsTools: true,
+    supportsVision,
   };
 }

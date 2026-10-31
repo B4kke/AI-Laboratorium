@@ -17,6 +17,7 @@ export type ModelDescriptor = {
   providerId: ProviderId;
   supportsStructuredOutput: boolean;
   supportsTools: boolean;
+  supportsVision: boolean;
 };
 
 export type ProviderHealth = {
