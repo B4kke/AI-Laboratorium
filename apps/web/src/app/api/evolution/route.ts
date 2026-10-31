@@ -1,4 +1,4 @@
-import { assertValidArenaSpec, getBuiltInArena } from "@ai-lab/arena";
+import { assertValidArenaSpec, resolveArenaById } from "@ai-lab/arena";
 import type { ArenaSpec } from "@ai-lab/domain";
 import { EvolutionRequestSchema, estimateProviderCalls } from "@ai-lab/evolution";
 
@@ -9,10 +9,7 @@ import {
   handleApiRequest,
   readJsonBody,
 } from "@/lib/server/http";
-import {
-  assertLaboratoryAccess,
-  assertRemoteProviderAccess,
-} from "@/lib/server/provider-access";
+import { assertProviderConfigured } from "@/lib/server/provider-access";
 import { ensureInlineWorker } from "@/lib/server/inline-worker";
 
 export const dynamic = "force-dynamic";
@@ -34,7 +31,7 @@ function resolveArena(input: {
       );
     }
   }
-  const arena = input.arenaId === undefined ? undefined : getBuiltInArena(input.arenaId);
+  const arena = input.arenaId === undefined ? undefined : resolveArenaById(input.arenaId);
   if (arena === undefined) throw new ApiInputError("Ukjent innebygd arena");
   return arena;
 }
@@ -46,7 +43,6 @@ export function GET(request: Request) {
       limit: 120,
       windowMs: 60_000,
     });
-    assertLaboratoryAccess(request);
     const repository = await getLaboratoryRepository();
     return Response.json(
       { jobs: await repository.listEvolutionJobs(30) },
@@ -62,7 +58,6 @@ export function POST(request: Request) {
       limit: 10,
       windowMs: 60_000,
     });
-    assertLaboratoryAccess(request);
     const input = EvolutionRequestSchema.parse(await readJsonBody(request, 128_000));
     const arena = resolveArena(input);
     const repository = await getLaboratoryRepository();
@@ -90,7 +85,7 @@ export function POST(request: Request) {
     if (incumbent !== null && incumbent.providerId !== "mock") {
       providers.add(incumbent.providerId);
     }
-    for (const providerId of providers) assertRemoteProviderAccess(request, providerId);
+    for (const providerId of providers) assertProviderConfigured(providerId);
 
     const estimatedCalls = estimateProviderCalls(input, arena.rounds);
     await ensureInlineWorker();

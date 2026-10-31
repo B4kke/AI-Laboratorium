@@ -194,6 +194,8 @@ For each important decision, show a compact card:
 
 This trace is a product artifact generated intentionally for observability. It is not a request for raw internal reasoning.
 
+During a duel, emit each `agent.decided` trace as soon as that agent's response has been validated, without waiting for the other agent's response. The event remains part of the ordered replay log; provider tokens, partial JSON and hidden reasoning are not exposed to the live UI.
+
 ## Agent detail page
 
 Header:

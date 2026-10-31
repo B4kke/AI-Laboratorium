@@ -14,12 +14,14 @@ Prosjektet er en vertikal laboratorieimplementasjon med to eksplisitt adskilte m
 - streng og versjonert `ArenaSpec` uten modellgenerert kode
 - append-only hendelseslogg, deterministisk replay og stabilt fingeravtrykk
 - strukturert decision trace med handling, observasjon, mål, kort begrunnelse og sikkerhet – aldri skjult tankerekke
-- provider-abstraksjon for lokale baselines, NVIDIA NIM og OpenCode Zen
+- live SSE-feed: hvert validert beslutningsspor vises straks modellen er ferdig, uten å vente på motstanderens svar
+- provider-abstraksjon med Vercel AI SDK for lokale baselines, NVIDIA NIM og OpenCode Zen
 - eksplisitt «kun gratis»-policy med dynamisk modelloppdagelse
 - persistent agentbibliotek med direkte «Agent N»-oppslag som binder modell, immutable snapshot, `SOUL.md`, virtuelle filer og versjonert minne
 - ekte agent-til-agent-dialog: hver replikk vises ordrett og føres inn i neste modellkall sammen med SOUL, minne og filer
 - duel-eskalering: ny startverdi, sidebytte, Best-of-N-serie med 95 % Wilson-intervall, sammenligning av dueller og lagring som mal
 - benchmark-serie som kølagt laboratorieartefakt: seedede kamper med automatisk sidebytte, persistens, evaluatorversjon og signert sammenligningsrapport i PDF, HTML og JSON
+- baseline-sammenligning: når serien gikk mot en scriptet baseline, vises seiersintervall mot 50 %-nullhypotesen med «slår / ligger under / for lite data»
 - købasert utslagsevolusjon med 1–100 valgte runder, 10–100 agenter, sentral providerkonfigurasjon og valgfri modell/lagret agent per plass
 - evolusjon kjører i både innebygde arenaer og brukerens egne arenaer (lagrede maler og modellgenererte arenaer)
 - totrinns mutasjon der hver overlevende modell først foreslår egen `SOUL.md`/minne/taktikk, før en valgt hoved-AI validerer og avgjør neste immutable snapshot
@@ -63,15 +65,16 @@ cp .env.example .env.local
 
 NVIDIA sitt `/models`-endepunkt oppgir ikke pris. Derfor behandles ingen NIM-modell som gratis uten en eksplisitt, kommaseparert allowlist i runtime-miljøet. Vanlig `deepseek-v4-flash` hos OpenCode Zen behandles ikke som gratis; den eksplisitte `-free`-varianten gjør det.
 
-Anbefalte gratis-modeller:
+Modeller som kan vurderes:
 
+- NVIDIA NIM Nemotron Super VL: `nvidia/nemotron-3.5-super-vl-120b-a12b` oppdages fra NIM-katalogen og merkes som vision-kapabel. Den behandles ikke som gratis før den eksplisitt er bekreftet for kontoen og lagt i `NVIDIA_CONFIRMED_FREE_MODELS`. Arenaenes input er foreløpig tekstbasert; bildeflyt er ikke implementert.
 - NVIDIA NIM Nemotron: `nvidia/nemotron-3.5-lightning-30b-a3b` (legg i `NVIDIA_CONFIRMED_FREE_MODELS` etter å ha bekreftet gratis-status for egen konto; også `nvidia/nemotron-nano-3-30b-a3b`, `nvidia/nemotron-3-super-120b-a12b` er aktuelle).
 - OpenCode Zen Nemotron: `nemotron-3.5-lightning-free` (chat-completions, `-free`-suffiks gir `confirmed-free`).
 - OpenCode Zen Muse: `muse-spark-1.3-contributor-free` (Responses-only, 1M kontekst, 131k maks output, input/output/cached-read = $0; kan oppgis med eller uten `opencode/`-prefiks).
 
 Muse Spark på Zen er Responses-only: adapteren ruter disse automatisk til `/responses` (med `store: false`, `max_output_tokens` og `text.format: json_object` for beslutninger) og normaliserer `input_tokens`/`output_tokens`/`total_tokens`, `finishReason` (`completed`→`stop`, `incomplete`→`length`) og `requestCount` til samme interne kontrakt som chat-modeller. Kapabiliteter (`supportsStructuredOutput`, `supportsTools`, `endpointFamily`) utledes per modell: Muse og Nemotron chat-modeller får `true`/`true`, mens safety/embed/parse/reward får `false`/`false`.
 
-Alle API-nøkler leses kun på serveren. Nettleseren mottar bare providerstatus og bekreftede gratis-modeller. Når en ekstern provider-nøkkel er konfigurert, må `AI_LAB_ACCESS_TOKEN` også settes til en tilfeldig verdi på minst 32 tegn. Godkjente brukere skriver denne i feltet «Tilgang til eksterne modeller»; verdien holdes bare i fanens minne og sendes som Bearer-header.
+Alle API-nøkler leses kun på serveren. Nettleseren mottar bare providerstatus og bekreftede gratis-modeller. Eksterne modeller er tilgjengelige så snart serveren har en gyldig provider-nøkkel; det finnes ikke noe eget tilgangstoken i UI. Beskytt en offentlig deploy med plattformens tilgangskontroll (for eksempel Vercel Deployment Protection eller en proxy), fordi API-rutene selv ikke håndhever brukerautentisering.
 
 Provider-nøkkelen konfigureres én gang per web/worker-runtime og gjenbrukes av alle agentplasser. En kjøring kan tilordne opptil 100 forskjellige modeller uten å lagre eller skrive inn 100 kopier av samme API-nøkkel.
 
@@ -143,7 +146,7 @@ Alle skriveendepunkter har inkrementelle bytegrenser, runtime-validering og per-
 2. Velg `apps/web` som **Root Directory**. Vercel oppdager pnpm-workspace og Next.js.
 3. Behold installasjonskommandoen `pnpm install --frozen-lockfile` og byggkommandoen `pnpm build`.
 4. Opprett `REPORT_SIGNING_SECRET` med minst 32 tilfeldige tegn i Vercel Project Settings, aldri som `NEXT_PUBLIC_*`.
-5. Hvis eksterne providere aktiveres, legg også inn provider-nøkkelen og en separat `AI_LAB_ACCESS_TOKEN` med minst 32 tilfeldige tegn.
+5. Hvis eksterne providere aktiveres, legg også inn provider-nøkkelen på serveren. Modellene er da tilgjengelige uten et eget UI-token.
 6. Aktiver Vercel Firewall-ratebegrensning for offentlige API-ruter hvis produksjonen kan skalere til flere instanser.
 7. Deploy preview-branchen og kontroller at `/api/health` svarer `200` og `status: "klar"` før promotering.
 
@@ -151,7 +154,7 @@ Uten provider-hemmeligheter er kontrollbaselines, replay og rapportlesing tilgje
 
 ## Deploy på Render eller med Docker
 
-`Dockerfile` bygger Next.js standalone-output, mens `Dockerfile.worker` kjører den langlivede Evolution-workeren. `render.yaml` oppretter web, PostgreSQL og worker, og kobler begge runtimes til samme `DATABASE_URL`. Blueprinten genererer rapport- og tilgangshemmeligheten automatisk; provider-nøkler fylles inn som secrets.
+`Dockerfile` bygger Next.js standalone-output, mens `Dockerfile.worker` kjører den langlivede Evolution-workeren. `render.yaml` oppretter web, PostgreSQL og worker, og kobler begge runtimes til samme `DATABASE_URL`. Blueprinten genererer rapporthemmeligheten automatisk; provider-nøkler fylles inn som secrets.
 
 ```bash
 docker build -t ai-laboratorium .

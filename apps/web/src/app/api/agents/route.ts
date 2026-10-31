@@ -14,7 +14,6 @@ import {
   CreateSavedAgentSchema,
   createInitialAgentSnapshot,
 } from "@/lib/server/saved-agents";
-import { assertLaboratoryAccess } from "@/lib/server/provider-access";
 
 export const dynamic = "force-dynamic";
 
@@ -25,7 +24,6 @@ export function GET(request: Request) {
       limit: 60,
       windowMs: 60_000,
     });
-    assertLaboratoryAccess(request);
     if (!isDatabaseConfigured()) {
       return Response.json(
         { agents: [], persistence: "not-configured" },
@@ -59,7 +57,6 @@ export function POST(request: Request) {
       limit: 10,
       windowMs: 60_000,
     });
-    assertLaboratoryAccess(request);
     const input = CreateSavedAgentSchema.parse(await readJsonBody(request, 128_000));
     const snapshot = AgentSnapshotSchema.parse(createInitialAgentSnapshot(input));
     const repository = await getLaboratoryRepository();

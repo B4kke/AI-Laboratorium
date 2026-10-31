@@ -1,5 +1,5 @@
 import { estimateBenchmarkProviderCalls } from "@ai-lab/benchmark";
-import { getBuiltInArena } from "@ai-lab/arena";
+import { resolveArenaById } from "@ai-lab/arena";
 import { BenchmarkRequestSchema } from "@ai-lab/domain";
 
 import { getLaboratoryRepository } from "@/lib/server/database";
@@ -9,10 +9,7 @@ import {
   handleApiRequest,
   readJsonBody,
 } from "@/lib/server/http";
-import {
-  assertLaboratoryAccess,
-  assertRemoteProviderAccess,
-} from "@/lib/server/provider-access";
+import { assertProviderConfigured } from "@/lib/server/provider-access";
 import { ensureInlineWorker } from "@/lib/server/inline-worker";
 import { resolveBenchmarkAgentSnapshots } from "@/lib/server/saved-agents";
 
@@ -25,7 +22,6 @@ export function GET(request: Request) {
       limit: 120,
       windowMs: 60_000,
     });
-    assertLaboratoryAccess(request);
     const repository = await getLaboratoryRepository();
     const [jobs, runs] = await Promise.all([
       repository.listBenchmarkJobs(20),
@@ -45,11 +41,10 @@ export function POST(request: Request) {
       limit: 10,
       windowMs: 60_000,
     });
-    assertLaboratoryAccess(request);
     const parsed = BenchmarkRequestSchema.parse(await readJsonBody(request, 128_000));
     const benchmarkRequest = await resolveBenchmarkAgentSnapshots(parsed);
     const arena =
-      benchmarkRequest.arenaSpec ?? getBuiltInArena(benchmarkRequest.arenaId ?? "");
+      benchmarkRequest.arenaSpec ?? resolveArenaById(benchmarkRequest.arenaId ?? "");
     if (arena === undefined) throw new ApiInputError("Ukjent innebygd arena");
 
     const remoteProviders = [
@@ -57,7 +52,7 @@ export function POST(request: Request) {
       benchmarkRequest.agentB.providerId,
     ].filter((providerId) => providerId !== "mock");
     for (const providerId of new Set(remoteProviders)) {
-      assertRemoteProviderAccess(request, providerId);
+      assertProviderConfigured(providerId);
     }
     assertRateLimit(request, "benchmark-arbeid", {
       cost: benchmarkRequest.trials,

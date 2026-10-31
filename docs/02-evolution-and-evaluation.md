@@ -186,6 +186,9 @@ Use median/quantiles where distributions are heavy-tailed. Do not default to mea
 ### Effect size
 Champion promotion should consider magnitude of improvement, not only a p-value or one leaderboard rank.
 
+### Baseline comparison
+Baselinekampen er en egen, eksplisitt oppgitt sammenligning: en agent mot en scriptet baseline fra baseline-katalogen. Nullhypotesen er en 50 % seiersrate mellom like sterke motstandere. En benchmark oppsummeres som `beats-baseline` eller `loses-to-baseline` bare når 95 %-intervallet holder seg på én side av 0,5; ellers er utfallet `inconclusive` og utvalgets størrelse må økes. `@ai-lab/evaluation` eksponerer regelen (`compareAgainstBaseline`), og benchmarkrapporten rendrer vurderingen når serien faktisk ble kjørt mot en scriptet baseline — altså når provider-snapshots i løpet viser én lokal baseline-side. Én enkelt seierskamp er aldri en baseline-konklusjon.
+
 ## Champion promotion gate
 
 A candidate champion should pass a gate resembling:
@@ -240,6 +243,10 @@ Sample from:
 - hidden evaluator agents
 
 This prevents narrow co-adaptation.
+
+### Current evolution v2 opponent sampler
+
+Each candidate is evaluated against the other active snapshots and the best immutable snapshot from each completed generation. The pool is deduplicated by snapshot ID and excludes the candidate's own stable agent identity. When eligible history exists, the first paired matchup is guaranteed to sample a seed-selected hall-of-fame snapshot; subsequent pairs cycle through the remaining pool from a seed-selected offset. Paired side-swaps therefore face the same opponent, while repeated pairs cover the pool deterministically. `fitness-vector-v2` provenance stores ordered opponent snapshot IDs alongside trial seeds. The sampler currently uses this run's hall of fame; persistent cross-experiment opponent archives, fixed scripted adversaries and hidden evaluator agents remain future work.
 
 ## Anti-evaluator-gaming
 

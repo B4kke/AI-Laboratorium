@@ -34,12 +34,15 @@ test("åpner laboratoriet, validerer designer og kjører en lokal duell", async 
   ).toBeVisible({ timeout: 20_000 });
   await expect(page.getByRole("button", { name: "Start hurtigduell" })).toBeEnabled();
 
-  // Etter duellen: eskaleringen skal være tilgjengelig, men serien krever
-  // database og worker og er derfor låst i testmiljøet uten DATABASE_URL.
+  // Series availability depends on the configured database/worker runtime.
   const afterDuel = page.getByRole("region", { name: "Etter duellen" });
   await expect(afterDuel).toBeVisible();
-  await expect(afterDuel.getByRole("button", { name: "Kjør serie" })).toBeDisabled();
-  await expect(afterDuel.getByText(/krever PostgreSQL plus en kjørende worker/)).toBeVisible();
+  const runSeries = afterDuel.getByRole("button", { name: "Kjør serie" });
+  if (await runSeries.isDisabled()) {
+    await expect(afterDuel.getByText(/krever PostgreSQL plus en kjørende worker/)).toBeVisible();
+  } else {
+    await expect(runSeries).toHaveAttribute("title", /Krever en kjørende worker/);
+  }
   await expect(afterDuel.getByRole("button", { name: "Ny startverdi + kjør" })).toBeEnabled();
 
   // Next.js har en innebygd, tom route-announcer med role="alert". Testen

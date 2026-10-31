@@ -93,6 +93,7 @@ const initialProviders: readonly ProviderCatalogEntry[] = [
       providerId: "mock",
       supportsStructuredOutput: true,
       supportsTools: false,
+      supportsVision: false,
     })),
     name: "Lokale baselines",
   },
@@ -145,11 +146,12 @@ const BenchmarkProgressSchema = z.object({
 
 type ArenaDesignerForm = z.infer<typeof ArenaDesignerFormSchema>;
 
-type PlaygroundProps = { initialArenas: readonly ArenaSpec[]; inShell?: boolean };
-
-function authorizationHeaders(token: string): Record<string, string> {
-  return token.length === 0 ? {} : { Authorization: `Bearer ${token}` };
-}
+type PlaygroundProps = {
+  initialArenas: readonly ArenaSpec[];
+  inShell?: boolean;
+  mode?: "duel" | "evolution";
+  onModeChange?: (mode: "duel" | "evolution") => void;
+};
 
 function configurationFromSnapshot(snapshot: AgentSnapshot): AgentConfiguration {
   return {
@@ -203,8 +205,19 @@ function parseDuelStreamMessage(data: string) {
   }
 }
 
-export function Playground({ initialArenas, inShell = false }: PlaygroundProps) {
-  const [mode, setMode] = useState<"duel" | "evolution">("duel");
+export function Playground({
+  initialArenas,
+  inShell = false,
+  mode: controlledMode,
+  onModeChange,
+}: PlaygroundProps) {
+  const [internalMode, setInternalMode] = useState<"duel" | "evolution">("duel");
+  const mode = controlledMode ?? internalMode;
+
+  function setMode(next: "duel" | "evolution") {
+    setInternalMode(next);
+    onModeChange?.(next);
+  }
   const [arenas, setArenas] = useState<readonly ArenaSpec[]>(initialArenas);
   const [arenaId, setArenaId] = useState(initialArenas[0]?.id ?? "fangens-dilemma");
   const [agentA, setAgentA] = useState<AgentConfiguration>(initialAgentA);
@@ -220,10 +233,6 @@ export function Playground({ initialArenas, inShell = false }: PlaygroundProps) 
   const [designNotice, setDesignNotice] = useState<string | null>(null);
   const [exporting, setExporting] = useState<string | null>(null);
   const [runSerial, setRunSerial] = useState(0);
-  const [providerAccessToken, setProviderAccessToken] = useState("");
-  const [connectedAccessToken, setConnectedAccessToken] = useState("");
-  const [connectionRevision, setConnectionRevision] = useState(0);
-  const [connecting, setConnecting] = useState(false);
   const [reportToken, setReportToken] = useState<string | null>(null);
   const [liveResult, setLiveResult] = useState<DuelResult | null>(null);
   const [savedAgentOverride, setSavedAgentOverride] = useState<
@@ -257,44 +266,40 @@ export function Playground({ initialArenas, inShell = false }: PlaygroundProps) 
   const providerCatalogQuery = useQuery({
     queryFn: async ({ signal }) => {
       const response = await fetch("/api/providers", {
-        headers: authorizationHeaders(connectedAccessToken),
         signal,
       });
       return readApiResponse<ProviderCatalogResponse>(response);
     },
-    queryKey: ["provider-catalog", connectionRevision],
+    queryKey: ["provider-catalog"],
   });
   const agentLibraryQuery = useQuery({
     queryFn: async ({ signal }) => {
       const response = await fetch("/api/agents", {
-        headers: authorizationHeaders(connectedAccessToken),
         signal,
       });
       return readApiResponse<AgentLibraryResponse>(response);
     },
-    queryKey: ["agent-library", connectionRevision],
+    queryKey: ["agent-library"],
   });
   const arenaTemplateQuery = useQuery({
     queryFn: async ({ signal }) => {
       const response = await fetch("/api/arena/templates", {
-        headers: authorizationHeaders(connectedAccessToken),
         signal,
       });
       return readApiResponse<ArenaTemplateListResponse>(response);
     },
-    queryKey: ["arena-templates", connectionRevision],
+    queryKey: ["arena-templates"],
   });
   const benchmarkStatusQuery = useQuery({
     enabled: benchmarkJobId !== null,
     queryFn: async ({ signal }) => {
       if (benchmarkJobId === null) throw new Error("Mangler benchmark-jobb");
       const response = await fetch(`/api/benchmarks/${benchmarkJobId}`, {
-        headers: authorizationHeaders(connectedAccessToken),
         signal,
       });
       return readApiResponse<BenchmarkStatusResponse>(response);
     },
-    queryKey: ["benchmark-job", benchmarkJobId, connectionRevision],
+    queryKey: ["benchmark-job", benchmarkJobId],
     refetchInterval: (query) => {
       const status = query.state.data?.job.status;
       return status === "queued" || status === "running" || status === undefined ? 1_500 : false;
@@ -351,67 +356,6 @@ export function Playground({ initialArenas, inShell = false }: PlaygroundProps) 
     setSavedAgentOverride(library.agents);
   }
 
-  async function connectModelSources() {
-    const token = providerAccessToken.trim();
-    const nextRevision = connectionRevision + 1;
-    setConnecting(true);
-    setError(null);
-    try {
-      const [providerResult, agentResult] = await Promise.allSettled([
-        queryClient.fetchQuery({
-          queryFn: async ({ signal }) => {
-            const response = await fetch("/api/providers", {
-              headers: authorizationHeaders(token),
-              signal,
-            });
-            return readApiResponse<ProviderCatalogResponse>(response);
-          },
-          queryKey: ["provider-catalog", nextRevision],
-        }),
-        queryClient.fetchQuery({
-          queryFn: async ({ signal }) => {
-            const response = await fetch("/api/agents", {
-              headers: authorizationHeaders(token),
-              signal,
-            });
-            return readApiResponse<AgentLibraryResponse>(response);
-          },
-          queryKey: ["agent-library", nextRevision],
-        }),
-      ]);
-      setConnectedAccessToken(token);
-      setConnectionRevision(nextRevision);
-      if (agentResult.status === "fulfilled") {
-        setSavedAgentOverride(agentResult.value.agents);
-      }
-      if (providerResult.status === "fulfilled") {
-        const remoteModel = providerResult.value.providers
-          .filter(({ id }) => id !== "mock")
-          .flatMap(({ models }) => models)[0];
-        if (remoteModel !== undefined) {
-          const useRemoteModel = (current: AgentConfiguration): AgentConfiguration =>
-            current.providerId !== "mock"
-              ? current
-              : {
-                  ...detachSnapshot(current),
-                  modelId: remoteModel.id,
-                  providerId: remoteModel.providerId,
-                  strategy: "adaptive",
-                };
-          setAgentA(useRemoteModel);
-          setAgentB(useRemoteModel);
-        }
-      }
-      if (providerResult.status === "rejected" && agentResult.status === "rejected") {
-        throw providerResult.reason;
-      }
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Modellkildene kunne ikke kobles til");
-    } finally {
-      setConnecting(false);
-    }
-  }
-
   async function selectSavedAgent(side: "a" | "b", agentId: string | null) {
     if (agentId === null) {
       if (side === "a") setAgentA((current) => detachSnapshot(current));
@@ -422,7 +366,6 @@ export function Playground({ initialArenas, inShell = false }: PlaygroundProps) 
     setError(null);
     try {
       const response = await fetch(`/api/agents/${agentId}`, {
-        headers: authorizationHeaders(connectedAccessToken),
       });
       const detail = await readApiResponse<AgentDetailResponse>(response);
       if (side === "a") setAgentA(configurationFromSnapshot(detail.snapshot));
@@ -437,7 +380,6 @@ export function Playground({ initialArenas, inShell = false }: PlaygroundProps) 
     setError(null);
     try {
       const response = await fetch(`/api/agents?serialNumber=${serialNumber}`, {
-        headers: authorizationHeaders(connectedAccessToken),
       });
       const library = await readApiResponse<AgentLibraryResponse>(response);
       const found = library.agents[0];
@@ -468,7 +410,6 @@ export function Playground({ initialArenas, inShell = false }: PlaygroundProps) 
           strategy: agent.strategy,
         }),
         headers: {
-          ...authorizationHeaders(connectedAccessToken),
           "Content-Type": "application/json",
         },
         method: "POST",
@@ -504,9 +445,6 @@ export function Playground({ initialArenas, inShell = false }: PlaygroundProps) 
         swapSides: options.swapSides,
       }),
       headers: {
-        ...(connectedAccessToken.length === 0
-          ? {}
-          : { Authorization: `Bearer ${connectedAccessToken}` }),
         "Content-Type": "application/json",
       },
       method: "POST",
@@ -624,9 +562,6 @@ export function Playground({ initialArenas, inShell = false }: PlaygroundProps) 
           ...(useModel ? { modelId: agentA.modelId, providerId: agentA.providerId } : {}),
         }),
         headers: {
-          ...(connectedAccessToken.length === 0
-            ? {}
-            : { Authorization: `Bearer ${connectedAccessToken}` }),
           "Content-Type": "application/json",
         },
         method: "POST",
@@ -691,14 +626,13 @@ export function Playground({ initialArenas, inShell = false }: PlaygroundProps) 
           spec: input.spec,
         }),
         headers: {
-          ...authorizationHeaders(connectedAccessToken),
           "Content-Type": "application/json",
         },
         method: "POST",
       });
       const created = await readApiResponse<CreateArenaTemplateResponse>(response);
       queryClient.setQueryData<ArenaTemplateListResponse>(
-        ["arena-templates", connectionRevision],
+        ["arena-templates"],
         (current) => ({
           persistence: "postgres",
           templates: [
@@ -784,7 +718,6 @@ export function Playground({ initialArenas, inShell = false }: PlaygroundProps) 
           trials: total,
         }),
         headers: {
-          ...authorizationHeaders(connectedAccessToken),
           "Content-Type": "application/json",
         },
         method: "POST",
@@ -866,7 +799,7 @@ export function Playground({ initialArenas, inShell = false }: PlaygroundProps) 
   }
 
   return (
-    <div className="min-h-screen">
+    <div className={inShell ? "min-h-full" : "min-h-screen"}>
       {!inShell && (
         <header className="sticky top-0 z-40 border-b border-white/7 bg-[#080a10]/82 backdrop-blur-xl">
           <div className="mx-auto flex h-16 max-w-[1720px] items-center justify-between gap-4 px-4 sm:px-6">
@@ -907,7 +840,7 @@ export function Playground({ initialArenas, inShell = false }: PlaygroundProps) 
         </header>
       )}
 
-      <div className="mx-auto max-w-[1720px] px-4 py-5 sm:px-6 sm:py-7">
+      <div className={inShell ? "mx-auto w-full max-w-[1720px]" : "mx-auto max-w-[1720px] px-4 py-5 sm:px-6 sm:py-7"}>
         {error !== null && (
           <div
             aria-label="Feilmelding"
@@ -921,7 +854,6 @@ export function Playground({ initialArenas, inShell = false }: PlaygroundProps) 
 
         {mode === "evolution" ? (
           <EvolutionPanel
-            accessToken={connectedAccessToken}
             arenas={availableArenas}
             onAgentsChanged={refreshAgentLibrary}
             preset={evolutionPreset}
@@ -965,14 +897,15 @@ export function Playground({ initialArenas, inShell = false }: PlaygroundProps) 
                   </Select>
                 </label>
 
-                <button
-                  className="flex w-full items-center justify-between rounded-xl border border-dashed border-cyan-300/16 bg-cyan-300/[0.035] p-3 text-left transition-colors hover:bg-cyan-300/[0.065]"
+                <Button
+                  className="flex w-full items-center justify-between rounded-xl border border-dashed border-cyan-300/16 bg-cyan-300/[0.035] p-3 text-left font-medium transition-colors hover:bg-cyan-300/[0.065] h-auto"
                   onClick={() => setDesignerOpen((value) => !value)}
                   type="button"
+                  variant="outline"
                 >
                   <span className="flex items-center gap-2 text-xs font-medium text-cyan-100"><Sparkles className="size-4" /> Arenadesigner</span>
                   <Plus className={cn("size-4 transition-transform", designerOpen && "rotate-45")} />
-                </button>
+                </Button>
 
                 {designerOpen && (
                   <form
@@ -1011,31 +944,6 @@ export function Playground({ initialArenas, inShell = false }: PlaygroundProps) 
                     {designNotice !== null && <p className="text-[10px] leading-4 text-emerald-200">{designNotice}</p>}
                   </form>
                 )}
-
-                <div className="space-y-2 rounded-xl border border-white/7 bg-black/15 p-3">
-                  <label className="grid gap-1.5 text-[10px] tracking-wide text-muted-foreground uppercase">
-                    Tilgang til eksterne modeller
-                    <Input
-                      autoComplete="off"
-                      onChange={(event) => setProviderAccessToken(event.target.value)}
-                      placeholder="AI_LAB_ACCESS_TOKEN"
-                      type="password"
-                      value={providerAccessToken}
-                    />
-                  </label>
-                  <Button
-                    className="w-full"
-                    disabled={connecting || providerAccessToken.trim().length === 0}
-                    onClick={() => void connectModelSources()}
-                    size="sm"
-                    variant="outline"
-                  >
-                    <ShieldCheck /> {connecting ? "Kobler til…" : "Koble til modellkildene"}
-                  </Button>
-                  <p className="text-[10px] leading-4 text-muted-foreground">
-                    Nøkkelen holdes kun i denne fanens minne og sendes som Bearer-header.
-                  </p>
-                </div>
 
                 <Separator />
                 <AgentConfig
@@ -1135,7 +1043,7 @@ export function Playground({ initialArenas, inShell = false }: PlaygroundProps) 
         )}
       </div>
 
-      <footer className="mx-auto flex max-w-[1720px] flex-col gap-2 border-t border-white/6 px-4 py-6 text-[10px] text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-6">
+      <footer className={`mx-auto flex max-w-[1720px] flex-col gap-2 border-t border-white/6 py-6 text-[10px] text-muted-foreground sm:flex-row sm:items-center sm:justify-between ${inShell ? "" : "px-4 sm:px-6"}`}>
         <p>AI-Laboratorium · bygget for etterprøvbare, norske AI-eksperimenter.</p>
         <p>Ingen skjult tankerekke · hendelser kan bare legges til · versjonerte arenaer</p>
       </footer>

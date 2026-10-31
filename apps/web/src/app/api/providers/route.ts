@@ -11,7 +11,7 @@ export function GET(request: Request) {
       windowMs: 60_000,
     });
     const providers = await withConcurrencyLimit("provider-operasjoner", 2, () =>
-      getProviderCatalog(request),
+      getProviderCatalog(),
     );
     return Response.json({ providers }, { headers: { "Cache-Control": "no-store" } });
   });

@@ -4,8 +4,7 @@ import {
 } from "@/lib/server/database";
 import { handleApiRequest } from "@/lib/server/http";
 import {
-  isLaboratoryAccessConfigured,
-  isRemoteProviderAccessConfigured,
+  isRemoteProviderConfigured,
 } from "@/lib/server/provider-access";
 import { isReportSigningConfigured } from "@/lib/server/report-token";
 
@@ -22,9 +21,7 @@ export function GET(request: Request) {
         databaseReady = false;
       }
     }
-    const ready =
-      databaseReady && isReportSigningConfigured() && isRemoteProviderAccessConfigured();
-    const accessReady = isLaboratoryAccessConfigured();
+    const ready = databaseReady && isReportSigningConfigured() && isRemoteProviderConfigured();
     return Response.json(
       {
         capabilities: {
@@ -34,10 +31,10 @@ export function GET(request: Request) {
         },
         commit: process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) ?? "lokal",
         service: "AI-Laboratorium",
-        status: ready && accessReady ? "klar" : "feilkonfigurert",
+        status: ready ? "klar" : "feilkonfigurert",
         time: new Date().toISOString(),
       },
-      { headers: { "Cache-Control": "no-store" }, status: ready && accessReady ? 200 : 503 },
+      { headers: { "Cache-Control": "no-store" }, status: ready ? 200 : 503 },
     );
   });
 }

@@ -1,54 +1,33 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ApiUnauthorizedError, ApiUnavailableError } from "./http";
+import { ApiUnavailableError } from "./http";
 import {
-  assertLaboratoryAccess,
-  assertRemoteProviderAccess,
-  hasRemoteProviderAccess,
+  assertProviderConfigured,
+  isProviderConfigured,
+  isRemoteProviderConfigured,
 } from "./provider-access";
 
 afterEach(() => vi.unstubAllEnvs());
 
-function request(token?: string) {
-  return new Request("http://localhost/api/duels", {
-    headers: token === undefined ? {} : { Authorization: `Bearer ${token}` },
-  });
-}
-
-describe("provider-tilgang", () => {
+describe("provider-konfigurasjon", () => {
   it("holder en ukonfigurert provider lukket", () => {
     vi.stubEnv("NVIDIA_API_KEY", "");
-    expect(() => assertRemoteProviderAccess(request(), "nvidia-nim")).toThrow(
-      ApiUnavailableError,
-    );
+    expect(isProviderConfigured("nvidia-nim")).toBe(false);
+    expect(() => assertProviderConfigured("nvidia-nim")).toThrow(ApiUnavailableError);
   });
 
-  it("avviser manglende eller feil bearer-token", () => {
+  it("åpner en provider når serveren har nøkkelen", () => {
     vi.stubEnv("OPENCODE_ZEN_API_KEY", "provider-hemmelighet");
-    vi.stubEnv("AI_LAB_ACCESS_TOKEN", "riktig-tilgangsnøkkel-med-minst-32-tegn");
-    expect(() => assertRemoteProviderAccess(request(), "opencode-zen")).toThrow(
-      ApiUnauthorizedError,
-    );
-    expect(() => assertRemoteProviderAccess(request("feil"), "opencode-zen")).toThrow(
-      ApiUnauthorizedError,
-    );
+    expect(isProviderConfigured("opencode-zen")).toBe(true);
+    expect(() => assertProviderConfigured("opencode-zen")).not.toThrow();
   });
 
-  it("godtar korrekt token uten å eksponere provider-nøkkelen", () => {
-    const token = "riktig-tilgangsnøkkel-med-minst-32-tegn";
-    vi.stubEnv("NVIDIA_API_KEY", "provider-hemmelighet");
-    vi.stubEnv("AI_LAB_ACCESS_TOKEN", token);
-    expect(hasRemoteProviderAccess(request(token))).toBe(true);
-    expect(() => assertRemoteProviderAccess(request(token), "nvidia-nim")).not.toThrow();
-  });
+  it("rapporterer når minst én ekstern provider er konfigurert", () => {
+    vi.stubEnv("NVIDIA_API_KEY", "nvidia-hemmelighet");
+    vi.stubEnv("OPENCODE_ZEN_API_KEY", "");
+    expect(isRemoteProviderConfigured()).toBe(true);
 
-  it("krever et separat laboratorietoken i produksjon", () => {
-    vi.stubEnv("NODE_ENV", "production");
-    vi.stubEnv("AI_LAB_ACCESS_TOKEN", "");
-    expect(() => assertLaboratoryAccess(request())).toThrow(ApiUnavailableError);
-
-    const token = "riktig-tilgangsnøkkel-med-minst-32-tegn";
-    vi.stubEnv("AI_LAB_ACCESS_TOKEN", token);
-    expect(() => assertLaboratoryAccess(request(token))).not.toThrow();
+    vi.stubEnv("NVIDIA_API_KEY", "");
+    expect(isRemoteProviderConfigured()).toBe(false);
   });
 });

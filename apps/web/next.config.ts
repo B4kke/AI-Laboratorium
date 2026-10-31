@@ -2,6 +2,9 @@ import type { NextConfig } from "next";
 import path from "node:path";
 
 const nextConfig: NextConfig = {
+  // Dev clients may be opened through localhost, loopback, or this workspace's
+  // LAN hostname. Next blocks dev-only resources from other origins by default.
+  allowedDevOrigins: ["localhost", "127.0.0.1", "10.0.0.14"],
   output: "standalone",
   outputFileTracingRoot: path.join(import.meta.dirname, "../.."),
   poweredByHeader: false,
@@ -12,6 +15,7 @@ const nextConfig: NextConfig = {
     "@ai-lab/benchmark",
     "@ai-lab/db",
     "@ai-lab/domain",
+    "@ai-lab/evaluation",
     "@ai-lab/events",
     "@ai-lab/evolution",
     "@ai-lab/providers",

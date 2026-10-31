@@ -1,4 +1,4 @@
-import { getBuiltInArena, runDuel } from "@ai-lab/arena";
+import { resolveArenaById, runDuel } from "@ai-lab/arena";
 import { DuelRequestSchema } from "@ai-lab/domain";
 
 import {
@@ -8,16 +8,10 @@ import {
   readJsonBody,
   withConcurrencyLimit,
 } from "@/lib/server/http";
-import {
-  assertLaboratoryAccess,
-  assertRemoteProviderAccess,
-} from "@/lib/server/provider-access";
+import { assertProviderConfigured } from "@/lib/server/provider-access";
 import { getProviderRegistry } from "@/lib/server/providers";
 import { createReportToken } from "@/lib/server/report-token";
-import {
-  getOptionalLaboratoryRepository,
-  isDatabaseConfigured,
-} from "@/lib/server/database";
+import { getOptionalLaboratoryRepository } from "@/lib/server/database";
 import { resolveDuelAgentSnapshots } from "@/lib/server/saved-agents";
 
 export const dynamic = "force-dynamic";
@@ -30,17 +24,16 @@ export async function POST(request: Request) {
       limit: 20,
       windowMs: 60_000,
     });
-    if (isDatabaseConfigured()) assertLaboratoryAccess(request);
     const parsedInput = DuelRequestSchema.parse(await readJsonBody(request));
     const input = await resolveDuelAgentSnapshots(parsedInput);
-    const arena = input.arenaSpec ?? getBuiltInArena(input.arenaId ?? "");
+    const arena = input.arenaSpec ?? resolveArenaById(input.arenaId ?? "");
     if (arena === undefined) throw new ApiInputError("Ukjent innebygd arena");
 
     const remoteProviders = [input.agentA.providerId, input.agentB.providerId].filter(
       (providerId) => providerId !== "mock",
     );
     for (const providerId of new Set(remoteProviders)) {
-      assertRemoteProviderAccess(request, providerId);
+      assertProviderConfigured(providerId);
     }
     assertRateLimit(request, "duell-arbeid", {
       cost: 1,

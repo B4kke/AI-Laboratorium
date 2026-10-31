@@ -11,7 +11,6 @@ import {
   assertRateLimit,
   handleApiRequest,
 } from "@/lib/server/http";
-import { assertLaboratoryAccess } from "@/lib/server/provider-access";
 import { createReportToken } from "@/lib/server/report-token";
 
 export const dynamic = "force-dynamic";
@@ -26,7 +25,6 @@ export async function GET(
       limit: 300,
       windowMs: 60_000,
     });
-    assertLaboratoryAccess(request);
     const { jobId: rawJobId } = await context.params;
     const jobId = EntityIdSchema.parse(rawJobId);
     const repository = await getLaboratoryRepository();

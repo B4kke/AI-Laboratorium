@@ -197,7 +197,6 @@ export function AgentConfig({
           </SelectContent>
         </Select>
       </label>
-
       <label className="grid gap-1.5 text-xs text-muted-foreground">
         Modell
         <Select
@@ -209,11 +208,18 @@ export function AgentConfig({
           <SelectTrigger className="w-full min-w-0"><SelectValue /></SelectTrigger>
           <SelectContent>
             {models.map((model) => (
-              <SelectItem key={model.id} value={model.id}>{model.displayName}</SelectItem>
+              <SelectItem key={model.id} value={model.id}>
+                {model.displayName}{model.supportsVision ? " · Vision" : ""}
+              </SelectItem>
             ))}
           </SelectContent>
         </Select>
       </label>
+      {models.find(({ id }) => id === agent.modelId)?.supportsVision === true ? (
+        <p className="-mt-2 text-[10px] leading-4 text-muted-foreground">
+          Modellen støtter visuelt input, men arenaen sender foreløpig bare tekst.
+        </p>
+      ) : null}
 
       <label className="grid gap-1.5 text-xs text-muted-foreground">
         Strategiprofil

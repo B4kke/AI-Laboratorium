@@ -16,7 +16,6 @@ import {
   getLaboratoryRepository,
   isDatabaseConfigured,
 } from "@/lib/server/database";
-import { assertLaboratoryAccess } from "@/lib/server/provider-access";
 
 export const dynamic = "force-dynamic";
 
@@ -46,7 +45,6 @@ export function GET(request: Request) {
       limit: 60,
       windowMs: 60_000,
     });
-    assertLaboratoryAccess(request);
     if (!isDatabaseConfigured()) {
       return Response.json(
         { persistence: "not-configured", templates: [] },
@@ -71,7 +69,6 @@ export function POST(request: Request) {
       limit: 20,
       windowMs: 60_000,
     });
-    assertLaboratoryAccess(request);
     const input = CreateTemplateSchema.parse(await readJsonBody(request, 128_000));
     const repository = await getLaboratoryRepository();
     const template = ArenaTemplateSchema.parse({

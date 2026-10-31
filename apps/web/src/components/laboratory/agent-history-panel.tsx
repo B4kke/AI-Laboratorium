@@ -17,15 +17,9 @@ import {
   type AgentDetailResponse,
 } from "@/lib/laboratory-types";
 
-function authorizationHeaders(token: string): Record<string, string> {
-  return token.length === 0 ? {} : { Authorization: `Bearer ${token}` };
-}
-
 export function AgentHistoryPanel({
-  accessToken,
   agentId,
 }: {
-  accessToken: string;
   agentId: string;
 }) {
   const [detail, setDetail] = useState<AgentDetailResponse | null>(null);
@@ -39,7 +33,6 @@ export function AgentHistoryPanel({
       setError(null);
       try {
         const response = await fetch(`/api/agents/${agentId}`, {
-          headers: authorizationHeaders(accessToken),
           signal: controller.signal,
         });
         const next = await readApiResponse<AgentDetailResponse>(response);
@@ -56,7 +49,7 @@ export function AgentHistoryPanel({
     }
     void load();
     return () => controller.abort();
-  }, [accessToken, agentId]);
+  }, [agentId]);
 
   const selected = detail?.history.find(({ id }) => id === selectedSnapshotId);
   const compared = detail?.history.find(({ id }) => id === compareSnapshotId);

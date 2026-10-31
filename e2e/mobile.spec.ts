@@ -20,6 +20,16 @@ test("mobil: designer, forhåndsvisning og duell uten horisontal overløp", asyn
   await expect(page.getByRole("button", { name: "Start hurtigduell" })).toBeVisible();
   expect(await viewportOverflow(page)).toBeLessThanOrEqual(1);
 
+  // Navigation drawer must open and change views on a narrow viewport.
+  await page.getByRole("button", { name: "Åpne navigasjon" }).click();
+  const agentsNavigation = page.getByRole("button", { name: "Agenter" });
+  await expect(agentsNavigation).toBeInViewport();
+  await agentsNavigation.click();
+  await expect(page.getByRole("heading", { name: "Agentbibliotek", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Åpne navigasjon" }).click();
+  await page.getByRole("button", { name: "Duell" }).click();
+  await expect(page.getByRole("button", { name: "Arenadesigner" })).toBeVisible();
+
   await page.getByRole("button", { name: "Arenadesigner" }).click();
   await page
     .getByRole("textbox", { name: "Beskriv en ny arena" })
@@ -39,7 +49,12 @@ test("mobil: designer, forhåndsvisning og duell uten horisontal overløp", asyn
   await expect(page.getByRole("button", { name: "Start hurtigduell" })).toBeEnabled();
   const afterDuel = page.getByRole("region", { name: "Etter duellen" });
   await expect(afterDuel).toBeVisible();
-  await expect(afterDuel.getByRole("button", { name: "Kjør serie" })).toBeDisabled();
+  const runSeries = afterDuel.getByRole("button", { name: "Kjør serie" });
+  if (await runSeries.isDisabled()) {
+    await expect(afterDuel.getByText(/krever PostgreSQL plus en kjørende worker/)).toBeVisible();
+  } else {
+    await expect(runSeries).toHaveAttribute("title", /Krever en kjørende worker/);
+  }
   expect(await viewportOverflow(page)).toBeLessThanOrEqual(1);
   await expect(page.getByRole("alert", { name: "Feilmelding" })).toHaveCount(0);
   expect(consoleErrors).toEqual([]);

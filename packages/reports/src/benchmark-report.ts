@@ -1,4 +1,8 @@
 import type { BenchmarkAgentEvaluation, BenchmarkRun } from "@ai-lab/domain";
+import {
+  compareBenchmarkRunAgainstBaseline,
+  type BaselineComparison,
+} from "@ai-lab/evaluation";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 
 function escapeHtml(value: string): string {
@@ -35,6 +39,39 @@ function matchScores(run: BenchmarkRun, index: number): string {
   return match.agentASide === "a"
     ? `${match.result.scores.a}–${match.result.scores.b}`
     : `${match.result.scores.b}–${match.result.scores.a}`;
+}
+
+function verdictText(comparison: BaselineComparison): string {
+  if (comparison.verdict === "beats-baseline") {
+    return "Utfordreren slår den scriptede baselinen: 95 %-intervallet holder seg over 50 % seiersrate.";
+  }
+  if (comparison.verdict === "loses-to-baseline") {
+    return "Utfordreren ligger under den scriptede baselinen: 95 %-intervallet holder seg under 50 % seiersrate.";
+  }
+  return `Utvalget er for lite til å konkludere: intervallet krysser 50 % (${percent(comparison.challengerWinRate.lower)}–${percent(comparison.challengerWinRate.upper)}).`;
+}
+
+function baselineName(run: BenchmarkRun, comparison: BaselineComparison): string {
+  return comparison.baseline === "a" ? run.agentAName : run.agentBName;
+}
+
+function challengerName(run: BenchmarkRun, comparison: BaselineComparison): string {
+  return comparison.challenger === "a" ? run.agentAName : run.agentBName;
+}
+
+function baselineSection(run: BenchmarkRun): string {
+  const comparison = compareBenchmarkRunAgainstBaseline(run);
+  if (comparison === null) return "";
+  return `<h2>Baselinesammenligning</h2>
+<dl><dt>Scriptet baseline</dt><dd>${escapeHtml(baselineName(run, comparison))} (side ${comparison.baseline.toUpperCase()})</dd>
+<dt>Utfordrer</dt><dd>${escapeHtml(challengerName(run, comparison))}</dd>
+<dt>Seiersrate utfordrer</dt><dd>${percent(comparison.challengerWinRate.lower)}–${percent(comparison.challengerWinRate.upper)} (95 %)</dd>
+<dt>Seiersrate baseline</dt><dd>${percent(comparison.baselineWinRate.lower)}–${percent(comparison.baselineWinRate.upper)} (95 %)</dd>
+<dt>Uavgjort</dt><dd>${percent(comparison.drawRate)}</dd>
+<dt>Dueller</dt><dd>${comparison.sampleCount}</dd>
+<dt>Vurdering</dt><dd>${escapeHtml(verdictText(comparison))}</dd>
+<dt>Sammenligner</dt><dd>${escapeHtml(comparison.version)}</dd></dl>
+<p class="note">Nullhypotesen er en 50 % seiersrate mellom like sterke motstandere. En scriptet baseline er en deterministisk kontroll og ikke en modell; konklusjonen gjelder bare denne arenan og disse startskildene.</p>`;
 }
 
 function providerRows(run: BenchmarkRun): string {
@@ -78,6 +115,7 @@ export function createBenchmarkReportHtml(run: BenchmarkRun): string {
 <h2>Resultat</h2>
 <table><thead><tr><th>Agent</th><th>Seire</th><th>Tap</th><th>Uavgjort</th><th>Seiersrate (95 %)</th><th>Snittmargin</th><th>Snittpoeng</th><th>Sider A/B</th></tr></thead>
 <tbody>${agentRow(run.evaluation.agentA, run.agentAName)}${agentRow(run.evaluation.agentB, run.agentBName)}</tbody></table>
+${baselineSection(run)}
 <h2>Duellene</h2>
 <table><thead><tr><th>#</th><th>Startverdi</th><th>Agent A side</th><th>Poeng</th><th>Vinner</th><th>Replay</th></tr></thead><tbody>${rows}</tbody></table>
 <h2>Proveniens</h2><ul>${providerRows(run)}</ul>
@@ -136,6 +174,24 @@ export async function createBenchmarkReportPdf(run: BenchmarkRun): Promise<Uint8
     );
   }
   y -= 10;
+  const comparison = compareBenchmarkRunAgainstBaseline(run);
+  if (comparison !== null) {
+    drawLine("Baselinesammenligning", 14, true);
+    drawLine(
+      `Scriptet baseline: ${baselineName(run, comparison)} (side ${comparison.baseline.toUpperCase()})`,
+    );
+    drawLine(
+      `Utfordrer: ${challengerName(run, comparison)} – seiersrate ` +
+        `${percent(comparison.challengerWinRate.lower)}–${percent(comparison.challengerWinRate.upper)}`,
+    );
+    drawLine(
+      `Baseline seiersrate: ${percent(comparison.baselineWinRate.lower)}–` +
+        `${percent(comparison.baselineWinRate.upper)} – uavgjort ${percent(comparison.drawRate)}`,
+    );
+    drawLine(`Vurdering: ${verdictText(comparison)}`);
+    drawLine(`Nullhypotese: 50 % seiersrate · sammenligner ${comparison.version}`);
+    y -= 10;
+  }
   drawLine("Duellene", 14, true);
   run.matches.forEach((match, index) => {
     drawLine(

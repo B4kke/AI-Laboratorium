@@ -10,8 +10,7 @@ Dette er den operative sjekklisten for AI-Laboratorium. Den forutsetter at deplo
 4. Bekreft at `PROVIDER_FREE_ONLY=true` i preview og produksjon.
 5. For NVIDIA: legg bare bekreftede gratis-ID-er i `NVIDIA_CONFIRMED_FREE_MODELS`.
 6. Sett `REPORT_SIGNING_SECRET` til minst 32 tilfeldige tegn.
-7. Hvis en ekstern provider-nøkkel er satt, sett også en separat `AI_LAB_ACCESS_TOKEN` til minst 32 tilfeldige tegn.
-8. Sett `DATABASE_URL` for agentbibliotek/Evolution/benchmark og start `pnpm --filter @ai-lab/runner worker` i en separat prosess.
+7. Sett `DATABASE_URL` for agentbibliotek/Evolution/benchmark og start `pnpm --filter @ai-lab/runner worker` i en separat prosess.
 
 Lokale baselines krever ingen hemmeligheter og bør alltid brukes til smoke-test.
 
@@ -27,13 +26,14 @@ Alternativet for lokal utvikling er `INLINE_WORKER=true`: webappen plukker da op
 - Install Command: `pnpm install --frozen-lockfile`.
 - Build Command: `pnpm build`.
 - Health check etter deploy: `GET /api/health` skal svare `200` og `status: "klar"`.
+- Beskytt en offentlig deploy med Vercel Deployment Protection, passordbeskyttelse eller en proxy. API-rutene har ikke egen brukerautentisering; alle som når tjenesten kan starte kjøringer og bruke serverens provider-kvote.
 - Aktiver Vercel Firewall-ratebegrensning for `/api/duels`, `/api/arena/design`, `/api/benchmarks`, `/api/evolution`, `/api/providers`, `/api/reports/duel`, `/api/reports/benchmark` og `/api/reports/evolution` i en offentlig flerinstans-deploy.
 
 Miljøvariabler settes separat for Development, Preview og Production. Preview skal ikke få produksjonsnøkler dersom en smalere nøkkel eller lokale baselines er tilstrekkelig.
 
 ## Render
 
-`render.yaml` oppretter en Docker-basert web service, PostgreSQL og en separat Docker-worker. `DATABASE_URL` kobles fra databasen til begge tjenester. Blueprinten genererer `REPORT_SIGNING_SECRET` og `AI_LAB_ACCESS_TOKEN`; legg samme aktuelle provider-nøkler/allowlists inn som secrets for web og worker. `PORT` leveres av plattformen og skal ikke hardkodes. Hvis webtjenesten skaleres horisontalt, legg en distribuert rategrense foran API-rutene i Render Edge eller en tilsvarende proxy.
+`render.yaml` oppretter en Docker-basert web service, PostgreSQL og en separat Docker-worker. `DATABASE_URL` kobles fra databasen til begge tjenester. Blueprinten genererer `REPORT_SIGNING_SECRET`; legg samme aktuelle provider-nøkler/allowlists inn som secrets for web og worker. `PORT` leveres av plattformen og skal ikke hardkodes. Hvis webtjenesten skaleres horisontalt, legg en distribuert rategrense foran API-rutene i Render Edge eller en tilsvarende proxy, og beskytt tjenesten med Render Private Service eller en autentiserende proxy.
 
 ## Smoke-test
 
@@ -47,12 +47,12 @@ Etter preview-deploy:
 6. Kjør en benchmark-serie (Best av 4) og bekreft at jobben går fra «kølagt» til «fullført», at serien vises i «Etter duellen» med 95 %-intervall og sidebalanse, og at eksport av PDF/HTML/JSON gir en rapport med evaluatorversjon, alle fire kampene og providerproveniens.
 7. Kjør et evolusjonsløp og bekreft at eksportknappene gir en rapport med champion-beslutning, holdout-intervall, generasjonstabell og vinnernes `SOUL.md`.
 8. Kontroller runtime-loggene for `start`, `done`, status og varighet på API-kall.
-9. Bekreft at en for stor JSON-kropp gir `413`, at gjentatte kall gir `429`, og at eksterne modeller gir `401` uten korrekt Bearer-token.
+9. Bekreft at en for stor JSON-kropp gir `413`, at gjentatte kall gir `429`, og at en ekstern modell uten konfigurert nøkkel gir `503`.
 
 ## Observabilitet
 
 - `/api/health` eksponerer status, tidspunkt og kort commit-ID.
-- `/api/health` svarer `503` i produksjon hvis rapporthemmeligheten mangler, eller hvis en konfigurert ekstern provider ikke har sikker tilgangsnøkkel.
+- `/api/health` svarer `503` i produksjon hvis rapporthemmeligheten mangler, eller hvis ingen ekstern provider er konfigurert.
 - Alle API-ruter logger strukturert JSON med request-ID, rute, status og varighet.
 - Vercel Analytics måler sidevisninger uten at provider-hemmeligheter eksponeres.
 - Speed Insights måler Core Web Vitals.
@@ -69,5 +69,5 @@ Promoter samme verifiserte preview-artifact fremfor å bygge på nytt. Ved regre
 - aldri skriv nøkkelverdier i logger, feilrespons, README eller issues
 - roter en nøkkel umiddelbart dersom den havner i Git-historikk
 - bruk `.env.local` lokalt; filen er gitignorert
-- bruk ulike verdier for provider-nøkler, `AI_LAB_ACCESS_TOKEN` og `REPORT_SIGNING_SECRET`
-- skriv tilgangsnøkkelen bare i UI-feltet; den skal ikke lagres i URL, nettleserlagring eller klientlogger
+- bruk ulike verdier for provider-nøkler og `REPORT_SIGNING_SECRET`
+- API-rutene har ikke eget tilgangstoken; beskytt offentlige deployments i plattformlaget og roter provider-nøkler ved mistanke om misbruk

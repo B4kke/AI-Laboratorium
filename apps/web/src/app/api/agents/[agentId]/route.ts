@@ -6,7 +6,6 @@ import {
   assertRateLimit,
   handleApiRequest,
 } from "@/lib/server/http";
-import { assertLaboratoryAccess } from "@/lib/server/provider-access";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +19,6 @@ export async function GET(
       limit: 60,
       windowMs: 60_000,
     });
-    assertLaboratoryAccess(request);
     const { agentId: rawAgentId } = await context.params;
     const agentId = EntityIdSchema.parse(rawAgentId);
     const snapshotId = new URL(request.url).searchParams.get("snapshotId");

@@ -1,6 +1,5 @@
 "use client";
 
-import { getBuiltInArena } from "@ai-lab/arena";
 import type { ArenaSpec } from "@ai-lab/domain";
 import {
   estimateProviderCalls,
@@ -69,7 +68,6 @@ export type EvolutionPreset = {
 };
 
 type EvolutionPanelProps = {
-  accessToken: string;
   arenas: readonly ArenaSpec[];
   onAgentsChanged: () => Promise<void>;
   preset?: EvolutionPreset | null;
@@ -79,10 +77,6 @@ type EvolutionPanelProps = {
 
 function modelKey(providerId: RemoteProviderId, modelId: string): string {
   return `${providerId}:${encodeURIComponent(modelId)}`;
-}
-
-function authorizationHeaders(token: string): Record<string, string> {
-  return token.length === 0 ? {} : { Authorization: `Bearer ${token}` };
 }
 
 function boundedInteger(raw: string, minimum: number, maximum: number): number {
@@ -106,7 +100,6 @@ function progressValue(progress: unknown): EvolutionProgress | null {
 }
 
 export function EvolutionPanel({
-  accessToken,
   arenas,
   onAgentsChanged,
   preset = null,
@@ -142,28 +135,21 @@ export function EvolutionPanel({
     typeof window === "undefined" ? null : localStorage.getItem(storedEvolutionJobKey),
   );
   const completedNotification = useRef<string | null>(null);
-  const accessScope = accessToken.length === 0 ? "public" : "authenticated";
   const recentJobsQuery = useQuery({
     queryFn: async ({ signal }) => {
-      const response = await fetch("/api/evolution", {
-        headers: authorizationHeaders(accessToken),
-        signal,
-      });
+      const response = await fetch("/api/evolution", { signal });
       return readApiResponse<EvolutionJobsResponse>(response);
     },
-    queryKey: ["evolution-jobs", accessScope],
+    queryKey: ["evolution-jobs"],
   });
   const jobStatusQuery = useQuery({
     enabled: activeJobId !== null,
     queryFn: async ({ signal }) => {
       if (activeJobId === null) throw new Error("Mangler evolution-jobb");
-      const response = await fetch(`/api/evolution/${activeJobId}`, {
-        headers: authorizationHeaders(accessToken),
-        signal,
-      });
+      const response = await fetch(`/api/evolution/${activeJobId}`, { signal });
       return readApiResponse<EvolutionStatusResponse>(response);
     },
-    queryKey: ["evolution-job", activeJobId, accessScope],
+    queryKey: ["evolution-job", activeJobId],
     refetchInterval: (query) => {
       const status = query.state.data?.job.status;
       return status === "queued" || status === "running" || status === undefined
@@ -272,9 +258,7 @@ export function EvolutionPanel({
   async function selectAgentSerialForOverride(position: number, serialNumber: number) {
     setError(null);
     try {
-      const response = await fetch(`/api/agents?serialNumber=${serialNumber}`, {
-        headers: authorizationHeaders(accessToken),
-      });
+      const response = await fetch(`/api/agents?serialNumber=${serialNumber}`);
       const library = await readApiResponse<AgentLibraryResponse>(response);
       const found = library.agents[0];
       if (found === undefined) throw new Error(`Agent ${serialNumber} finnes ikke`);
@@ -295,12 +279,15 @@ export function EvolutionPanel({
       setError("Koble til minst én ekte modell før Evolution kan starte.");
       return;
     }
+    if (arena === undefined) {
+      setError("Velg en arena før Evolution kan starte.");
+      return;
+    }
     const request: EvolutionRequest = {
-      // Innebygde arenaer sendes med ID slik at katalogversjonen er kanonisk.
-      // Brukerens egne arenaer sendes som hel spec og valideres semantisk.
-      ...(getBuiltInArena(arenaId) === undefined
-        ? { arenaSpec: arena }
-        : { arenaId }),
+      // Arenaen sendes som hel spec. Klienten kjenner ikke den server-side
+      // katalogen (plugin-arenaer registreres ved oppstart), og serveren
+      // validerer specen semantisk før kjøringen starter.
+      arenaSpec: arena,
       concurrency,
       defaultModel: {
         modelId: defaultModel.modelId,
@@ -337,7 +324,6 @@ export function EvolutionPanel({
       const enqueueResponse = await fetch("/api/evolution", {
         body: JSON.stringify(request),
         headers: {
-          ...authorizationHeaders(accessToken),
           "Content-Type": "application/json",
         },
         method: "POST",
@@ -962,7 +948,7 @@ export function EvolutionPanel({
               ))}
             </section>
 
-            <AgentHistoryPanel accessToken={accessToken} agentId={result.winner.agentId} />
+            <AgentHistoryPanel agentId={result.winner.agentId} />
           </div>
         )}
       </main>

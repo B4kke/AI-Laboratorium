@@ -12,6 +12,7 @@
   "dependencies": {
     "@ai-lab/domain": "workspace:*",
     "@ai-lab/events": "workspace:*",
+    "@ai-lab/evaluation": "workspace:*",
     "@ai-lab/evolution": "workspace:*",
     "pdf-lib": "^1.17.1"
   },

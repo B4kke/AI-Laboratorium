@@ -15,6 +15,7 @@ import { useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { BaselineVerdict } from "@/components/laboratory/baseline-verdict";
 import {
   Select,
   SelectContent,
@@ -248,6 +249,7 @@ export function DuelActions({
               </tbody>
             </table>
           </div>
+          <BaselineVerdict run={benchmarkRun} />
           <div className="mt-3 grid gap-1.5 text-[10px] text-muted-foreground sm:grid-cols-2 lg:grid-cols-4">
             {benchmarkRun.matches.map((match, index) => (
               <div

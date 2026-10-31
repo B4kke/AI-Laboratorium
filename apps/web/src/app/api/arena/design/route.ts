@@ -7,7 +7,7 @@ import {
   readJsonBody,
   withConcurrencyLimit,
 } from "@/lib/server/http";
-import { assertRemoteProviderAccess } from "@/lib/server/provider-access";
+import { assertProviderConfigured } from "@/lib/server/provider-access";
 import { getProviderRegistry } from "@/lib/server/providers";
 
 export const dynamic = "force-dynamic";
@@ -36,7 +36,7 @@ export async function POST(request: Request) {
     const input = InputSchema.parse(await readJsonBody(request, 16_000));
     const { modelId, providerId } = input;
     if (modelId !== undefined && providerId !== undefined) {
-      assertRemoteProviderAccess(request, providerId);
+      assertProviderConfigured(providerId);
       assertRateLimit(request, "arena-designer-provider", {
         cost: 6,
         globalLimit: 24,
