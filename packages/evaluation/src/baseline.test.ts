@@ -169,3 +169,34 @@ describe("scriptet provider-snapshot", () => {
     expect(isScriptedProviderSnapshot(snapshot("nvidia-nim"))).toBe(false);
   });
 });
+
+describe("komplett provider-bevis ved sidebytte", () => {
+  it.each(["a", "b"] as const)("avviser manglende motpart når agent A spiller %s", (agentASide) => {
+    const complete = match(agentASide, "a");
+    const providerSnapshots = [...complete.result.providerSnapshots];
+    delete providerSnapshots[agentASide === "a" ? 1 : 0];
+    const incomplete = {
+      ...complete,
+      result: { ...complete.result, providerSnapshots },
+    } as BenchmarkMatch;
+    const other = match(agentASide === "a" ? "b" : "a", "a");
+    expect(compareBenchmarkRunAgainstBaseline(run([incomplete, other], evaluation([0, 0, 2], [2, 0, 0])))).toBeNull();
+  });
+});
+
+it("returns null for an imported benchmark without a snapshot tuple", () => {
+  const complete = match("a", "a");
+  const legacy = match("b", "a");
+  const incomplete = { ...legacy, result: { ...legacy.result, providerSnapshots: undefined } } as unknown as BenchmarkMatch;
+  expect(compareBenchmarkRunAgainstBaseline(run([complete, incomplete], evaluation([0, 0, 2], [2, 0, 0])))).toBeNull();
+});
+
+it("returns null when an imported match has a null opponent snapshot", () => {
+  const complete = match("a", "a");
+  const swapped = match("b", "a");
+  const incomplete = {
+    ...swapped,
+    result: { ...swapped.result, providerSnapshots: [null, swapped.result.providerSnapshots[1]] },
+  } as unknown as BenchmarkMatch;
+  expect(compareBenchmarkRunAgainstBaseline(run([complete, incomplete], evaluation([0, 0, 2], [2, 0, 0])))).toBeNull();
+});

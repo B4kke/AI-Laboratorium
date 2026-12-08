@@ -122,6 +122,12 @@ function isScriptedSide(
 export function compareBenchmarkRunAgainstBaseline(
   run: BenchmarkRun,
 ): BaselineComparison | null {
+  if (run.matches.some(({ result }) =>
+    !result.providerSnapshots?.[0] ||
+    !result.providerSnapshots?.[1]
+  )) {
+    return null;
+  }
   const sides: readonly BenchmarkSide[] = ["a", "b"];
   const scriptedSides = sides.filter((side) => isScriptedSide(run.matches, side));
   if (scriptedSides.length !== 1) return null;
